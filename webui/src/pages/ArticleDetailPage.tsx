@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, FileText, Loader2, Play } from "lucide-react"
+import { ArrowLeft, ChevronRight, FileText, Loader2, Play, Send } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import rehypeRaw from "rehype-raw"
@@ -6,6 +6,7 @@ import remarkBreaks from "remark-breaks"
 import remarkGfm from "remark-gfm"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { api } from "@/api"
+import { SendToImaDialog, type SendToImaTarget } from "@/components/ima/SendToImaDialog"
 import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
 import { semanticMetaTextClass, semanticPageSectionClass } from "@/lib/semanticStyles"
@@ -20,6 +21,7 @@ export function ArticleDetailPage() {
   const [error, setError] = useState<string | null>(null)
   const [markdown, setMarkdown] = useState("")
   const [data, setData] = useState<Awaited<ReturnType<typeof api.article.detail>> | null>(null)
+  const [imaTarget, setImaTarget] = useState<SendToImaTarget | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -193,6 +195,20 @@ export function ArticleDetailPage() {
                 <FileText className="mr-2 size-icon-md" />
                 导出 Markdown
               </Button>
+              <Button
+                onClick={() =>
+                  setImaTarget({
+                    mode: "article",
+                    aType: Number(aType) === 1 ? 1 : 2,
+                    enid,
+                    title: articleInfo.title,
+                  })
+                }
+                variant="outline"
+              >
+                <Send className="mr-2 size-icon-md" />
+                发送到 ima
+              </Button>
             </div>
           </div>
         </div>
@@ -252,6 +268,8 @@ export function ArticleDetailPage() {
           </div>
         </div>
       </Card>
+
+      <SendToImaDialog onOpenChange={(open) => setImaTarget(open ? imaTarget : null)} open={imaTarget !== null} target={imaTarget} />
     </main>
   )
 }

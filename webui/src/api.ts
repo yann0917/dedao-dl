@@ -848,6 +848,36 @@ export type DownloadSessionResponse = {
   streamUrl: string
 }
 
+export type ImaStatusResponse = {
+  configured: boolean
+  source: string
+  clientId: string
+}
+
+export type ImaKnowledgeBase = {
+  id: string
+  name: string
+}
+
+export type ImaNotebook = {
+  id: string
+  name: string
+  noteNumber: number
+}
+
+export type ImaSendRequest = {
+  target: "kb" | "note"
+  knowledgeBaseId?: string
+  knowledgeBaseName?: string
+  allowDuplicate?: boolean
+  resend?: boolean
+  notebookName?: string
+  aType?: number
+  enid?: string
+  courseEnid?: string
+  title?: string
+}
+
 export type DownloadStreamEvent = {
   type: string
   sessionId: string
@@ -1260,6 +1290,21 @@ export const api = {
       downloadType: number
     }) =>
       request<DownloadSessionResponse>("/api/download/ebook", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+  },
+  ima: {
+    status: () => request<ImaStatusResponse>("/api/ima/status"),
+    saveSettings: (payload: { clientId: string; apiKey: string }) =>
+      request<ImaStatusResponse>("/api/ima/settings", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    knowledgeBases: () => request<ImaKnowledgeBase[]>("/api/ima/knowledge-bases"),
+    notebooks: () => request<ImaNotebook[]>("/api/ima/notebooks"),
+    send: (payload: ImaSendRequest) =>
+      request<DownloadSessionResponse>("/api/ima/send", {
         method: "POST",
         body: JSON.stringify(payload),
       }),

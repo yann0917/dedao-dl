@@ -1,11 +1,11 @@
 ---
 name: dedao-dl
-description: dedao-dl 命令行工具的全量用法与排障：登录得到账号、搜索/浏览课程·听书·电子书、下载 MP3/PDF/Markdown/EPUB/读书笔记、学习圈、最近学习、多账号切换。凡用户提到 dedao-dl、"得到"下载或导出、贴出 dedao.cn 链接想下载内容、询问某条命令参数写法、或 dedao-dl 命令报错时都应触发——即使用户没有明确说"dedao-dl"这个词。
+description: dedao-dl 命令行工具的全量用法与排障：登录得到账号、搜索/浏览课程·听书·电子书、下载 MP3/PDF/Markdown/EPUB/读书笔记、把文稿发送到腾讯 ima 知识库或笔记、学习圈、最近学习、多账号切换。凡用户提到 dedao-dl、"得到"下载或导出、贴出 dedao.cn 链接想下载内容、想把得到文稿发到 ima（知识库/笔记）、询问某条命令参数写法、或 dedao-dl 命令报错时都应触发——即使用户没有明确说"dedao-dl"这个词。
 ---
 
 # dedao-dl 使用助手
 
-`dedao-dl` 是得到（dedao.cn）的命令行下载器：下载已购课程（MP3/PDF/Markdown）、每天听本书（MP3/PDF/Markdown）、电子书（HTML/PDF/EPUB/读书笔记）。产物默认写在当前目录 `output/` 下，缓存位于 `.cache/`。
+`dedao-dl` 是得到（dedao.cn）的命令行下载器：下载已购课程（MP3/PDF/Markdown）、每天听本书（MP3/PDF/Markdown）、电子书（HTML/PDF/EPUB/读书笔记）；也支持把课程/听书文稿发送到腾讯 ima 知识库或笔记。产物默认写在当前目录 `output/` 下，缓存位于 `.cache/`。
 
 ## 前置依赖
 
@@ -34,6 +34,9 @@ dedao-dl free                     # 免费专区
 dedao-dl dl  <courseID|courseEnid> -t 1     # 课程
 dedao-dl dlo <odobID|topic_id_str> -t 1     # 听书
 dedao-dl dle <ebookID|ebookEnid>   -t 1     # 电子书
+
+# 5) （可选）文稿发送到 ima
+dedao-dl ima send --kb <知识库名|ID> -c <课程enid>   # 整课批量发知识库
 ```
 
 ## Agent 使用规则
@@ -65,6 +68,7 @@ dedao-dl dle <ebookID|ebookEnid>   -t 1     # 电子书
   - `articleID` 是**课程文章列表里的数字 id**（如 `115529`），不是 URL 里的 enid，也不是文章详情里的 `dd_article_id` 雪花值（如 `1880700885751824556`）。用 `dedao-dl --json article -c <课程enid>` 列出
   - 传错不会退化成整课程下载：过滤条件会命中 0 篇，结果为空
 - 列表分页：`course/odob/ebook` 的 `--page` 与 `--limit` 必须同时传；都不传则自动拉全量。`--order` 仅 course 支持 `study|buy`，odob/ebook 仅 `study`
+- **ima 发送**（`ima send`）：`-e` 收**文章** enid（`article -c <课程enid>` 列表取 enid，配 `-t 1|2` 指定课程/听书文稿），`-c` 收**课程** enid（同 `dl` 的课程 enid）；知识库不支持接口创建，须先在 ima 客户端建好（`--kb` 接受名称或 ID），笔记本可按名称自动创建（`--note --note-folder`）；发送成功自动记录（`ima history` 查看），重复发送跳过（批量重跑=断点续传），`--resend` 强制重发；未配置凭证时报错提示，优先级 config.json → 环境变量 `IMA_OPENAPI_CLIENTID`/`IMA_OPENAPI_APIKEY` → `~/.config/ima/`
 
 ## 命令地图
 
@@ -74,6 +78,7 @@ dedao-dl dle <ebookID|ebookEnid>   -t 1     # 电子书
 | 搜索/浏览 | `search -q <关键词>`、`cat`（分类）、`course`、`odob`、`ebook`、`free`、`ace`（锦囊）、`topic` |
 | 详情 | `course -i <id>`、`ebook -i <id>`、`article --id <courseID>`、`article --articleEnID <enid>`、`free <enid>` |
 | 下载 | `dl`（课程）、`dlo`（听书）、`dle`（电子书） |
+| ima 发送 | `ima ls`、`ima send --kb <名称或ID>`（知识库）、`ima send --note --note-folder <名称>`（笔记）、`ima history`（发送记录） |
 | 笔记 | `ebook notes -i <ebookID>`、`dle <id> -t 4` |
 | 学习圈 | `channel info`、`homepage`、`vip --id <channelID>` |
 | 学习记录/VIP | `recent`、`vip-ebook`、`vip-odob` |

@@ -19,4 +19,5 @@ func RegisterRoutes(group *gin.RouterGroup) {
 	registerRankRoutes(authed)
 	registerRecentRoutes(authed)
 	registerChannelRoutes(authed)
+	registerImaRoutes(authed)
 }

@@ -112,6 +112,44 @@ enid 即阅读链接的 `id` 参数：`https://www.dedao.cn/ebook/reader?id=N5lD
 
 示例：`dedao-dl dle 123 -t 1`、`dedao-dl dle N5lDqb9b47... -t 3`
 
+## ima — 发送文稿到 ima 知识库/笔记
+
+```text
+dedao-dl ima ls                列出有权添加内容的知识库
+dedao-dl ima history           本地发送记录（时间倒序；--json 输出 JSON）
+
+dedao-dl ima send [flags]
+      --kb string            目标知识库名称或 ID（与 --note 二选一）
+      --note                 发送为 ima 笔记
+      --note-folder string   归档笔记本名称或 ID（--note 时生效，不存在时自动创建）
+      --allow-duplicate      知识库有同名文件时追加时间戳保留副本
+      --resend               忽略本地发送记录，强制重发
+  -e, --articleEnID string   文章enid（单篇发送）
+  -t, --aType int            文稿类型：1-课程文稿 2-听书文稿（单篇发送时生效，默认 1）
+  -c, --classEnID string     课程enid（整课批量发送）
+```
+
+范围二选一：`-e <文章enid>`（单篇，配 `-t` 指定类型）或 `-c <课程enid>`（整课批量）。
+
+示例：
+
+```bash
+dedao-dl ima ls
+dedao-dl ima send --kb 得到知识库 -e <文章enid> -t 2
+dedao-dl ima send --kb <kbID> -c <课程enid>
+dedao-dl ima send --note --note-folder 得到课程文稿 -e <文章enid>
+dedao-dl ima history
+```
+
+要点：
+
+- 凭证优先级：config.json（Web UI 用户中心「ima 设置」）→ 环境变量 `IMA_OPENAPI_CLIENTID`/`IMA_OPENAPI_APIKEY` → `~/.config/ima/{client_id,api_key}`；未配置时命令报错并给出指引
+- 发送成功的文稿写本地记录（BadgerDB，`ima history` 查看），重复发送自动跳过——批量中断后重跑只补未发送篇目；`--resend` 强制重发；`clean cache` 会清掉记录
+- 去重按「目标类型+目的地」隔离：发过笔记不拦截再发知识库，发到不同笔记本互不拦截
+- 知识库不支持接口创建，需先在 ima 客户端建好；`--kb` 可传名称（自动搜索匹配，命中多个时列出让用户用 ID 指定）或 `ima_kb_` 前缀 ID；笔记本可按名称自动创建
+- 整课批量发知识库的文件名带序号前缀（`00x.`）保持课程顺序；Web UI 入口：文稿详情页 / 课程文章列表页「发送到 ima」按钮
+- 常见错误：`20004` 凭证鉴权失败（检查凭证）、`110021` 频控（工具已内置逐篇 500ms 间隔，稍后重试）、`210009` 单篇笔记超大小限制、`220004` 知识库 ID 无效（用 `ima ls` 取真实 ID）
+
 ## free — 免费专区
 
 ```text

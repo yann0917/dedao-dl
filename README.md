@@ -27,6 +27,7 @@
 * 可查看知识城邦推荐话题精选内容
 * 课程可生成PDF，文稿生成 Markdown 文档，也可生成 mp3 文件
 * 每天听本书可下载音频，文稿生成 pdf、Markdown 文档
+* 课程 / 听书文稿可发送到 ima 知识库或笔记（支持单篇与整课批量，本地记录自动去重）
 * ~~电子书可下载 html, pdf, epub~~（已下架，见特别声明）
 * ~~电子书读书笔记可导出为 markdown~~（已下架，见特别声明）
 * 可切换登录账号
@@ -60,6 +61,7 @@ Web 页面功能（随版本迭代可能略有调整）：
 * 内容详情：课程详情与文章列表、听书详情与文稿入口、电子书详情与书评
 * 下载导出：一键发起下载任务（MP3 / PDF / Markdown / HTML / EPUB）
 * 下载进度：在页面底部查看下载队列与进度
+* 发送到 ima：文稿详情单篇发送，课程文章列表整课批量发送（目标为 ima 知识库或笔记，笔记可归档笔记本；凭证在用户中心「ima 设置」配置）
 * 得到榜单：查看课程 / 听书 / 图书等榜单内容
 
 ## Skills 使用说明（面向 AI Agent）
@@ -156,21 +158,27 @@ Available Commands:
   ace         获取我的锦囊
   article     获取文章详情
   cat         获取课程分类
-  clean       清理 output 或 .cache 目录
   channel     学习圈相关操作
+  clean       清理 output 或 .cache 目录
+  completion  Generate the autocompletion script for the specified shell
   course      获取我购买过课程
   dl          下载已购买课程，并转换成 PDF & 音频
-  dle         下载电子书（已停用，见特别声明）
+  dle         下载电子书（已停用）
   dlo         下载每天听本书音频 & 文稿
   ebook       获取我的电子书架
   free        获取免费专区课程
   help        Help about any command
+  ima         把文稿发送到 ima 知识库/笔记
   login       登录得到 pc 端 https://www.dedao.cn
   odob        获取我的听书书架
   recent      查询用户最近学习情况
+  search      搜索建议
   su          切换登录过的账号
   topic       获取推荐话题列表
+  user        获取当前登录用户信息
   users       查看登录过的用户列表
+  vip-ebook   获取电子书 VIP 信息
+  vip-odob    获取每天听本书 VIP 信息
   web         启动 Web UI 与 API 服务
   who         查看当前登录的用户
 ```
@@ -345,6 +353,33 @@ dedao-dl clean cache
 `dedao-dl dle 123 -t 1` 下载电子书，先通过 `dedao-dl ebook` 获取要下载的电子书 id,  下载格式, 1:html, 2:PDF文档, 3:epub (default 1)
 
 `dedao-dl dlo 123 -t 1` 下载听书ID 123 的音频或文稿, 先通过 `dedao-dl odob` 获取要下载的听书 id, -t 下载格式, 1:mp3, 2:PDF文档, 3:markdown文档 (default 1)
+
+`dedao-dl ima` 把课程 / 听书文稿发送到腾讯 ima 知识库或笔记
+
+```bash
+# 列出有权添加内容的知识库
+dedao-dl ima ls
+
+# 单篇文稿发到知识库（--kb 接受名称或 ID；-t 1 课程文稿 / 2 听书文稿）
+dedao-dl ima send --kb 得到知识库 -e 文章enid -t 2
+
+# 整门课程文稿批量发到知识库（文件名带序号保持课程顺序）
+dedao-dl ima send --kb 得到知识库 -c 课程enid
+
+# 发送为 ima 笔记，归档到指定笔记本（不存在时自动创建）
+dedao-dl ima send --note --note-folder 得到课程文稿 -e 文章enid -t 1
+
+# 查看发送记录（--json 可输出 JSON）
+dedao-dl ima history
+```
+
+说明：
+
+* 凭证获取：https://ima.qq.com/agent-interface ；优先级为 config.json（Web UI 用户中心「ima 设置」）→ 环境变量 `IMA_OPENAPI_CLIENTID` / `IMA_OPENAPI_APIKEY` → `~/.config/ima/`
+* 发送成功的文稿记录在本地（`ima history` 查看），重复发送自动跳过，`--resend` 强制重发；批量中断后重跑只补未发送的篇目
+* 知识库内重名文件默认报错，`--allow-duplicate` 追加时间戳保留副本
+* ima 接口不支持创建知识库，目标知识库需先在 ima 客户端创建；笔记本无此限制
+* Web UI（`dedao-dl web`）里同样可用：文稿详情页 / 课程文章列表页的「发送到 ima」按钮，进度显示在页面底部进度面板
 
 `./dedao-dl ebook notes -i 158162` 查看电子书id = xxx 的读书笔记, 先通过 `dedao-dl ebook` 获取要下载的电子书 id
 

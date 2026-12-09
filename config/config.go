@@ -6,7 +6,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,8 +39,12 @@ type CourseIDMap map[int]map[string]interface{}
 
 // ConfigsData Configs data
 type ConfigsData struct {
-	ActiveUID      string
-	DownloadPath   string
+	ActiveUID    string
+	DownloadPath string
+	// ImaClientID ima 开放接口 Client ID（webui 设置项，可为空）
+	ImaClientID string
+	// ImaAPIKey ima 开放接口 API Key（webui 设置项，可为空）
+	ImaAPIKey      string
 	Users          DedaoUsers
 	activeUser     *Dedao
 	configFilePath string
@@ -52,6 +58,8 @@ type configJSONExport struct {
 	ActiveUID    string
 	Users        DedaoUsers
 	DownloadPath string
+	ImaClientID  string
+	ImaAPIKey    string
 }
 
 // Init 初始化配置
@@ -134,6 +142,8 @@ func (c *ConfigsData) Save() error {
 		ActiveUID:    c.ActiveUID,
 		Users:        c.Users,
 		DownloadPath: c.DownloadPath,
+		ImaClientID:  c.ImaClientID,
+		ImaAPIKey:    c.ImaAPIKey,
 	}
 
 	data, err := jsoniter.MarshalIndent(conf, "", " ")
@@ -195,6 +205,8 @@ func (c *ConfigsData) loadConfigFromFile() error {
 	c.ActiveUID = conf.ActiveUID
 	c.Users = conf.Users
 	c.DownloadPath = conf.DownloadPath
+	c.ImaClientID = conf.ImaClientID
+	c.ImaAPIKey = conf.ImaAPIKey
 	return nil
 }
 
@@ -409,4 +421,77 @@ func (c *ConfigsData) DeleteAllCourseCache(category string) error {
 func (c *ConfigsData) ExistsCourseCache(category string, id int) (bool, error) {
 	key := utils.FormatKey(category, id)
 	return c.badgerDB.Exists(key)
+}
+
+// SetImaCredentials 保存 ima 开放接口凭证（webui 设置项，随 config.json 持久化）
+func (c *ConfigsData) SetImaCredentials(clientID, apiKey string) error {
+	c.ImaClientID = clientID
+	c.ImaAPIKey = apiKey
+	return c.Save()
+}
+
+// ImaCredentials 读取 ima 开放接口凭证
+func (c *ConfigsData) ImaCredentials() (clientID, apiKey string) {
+	return c.ImaClientID, c.ImaAPIKey
+}
+
+// ImaSendRecord ima 发送记录（防止重复同步到知识库/笔记）
+type ImaSendRecord struct {
+	Enid     string `json:"enid"`
+	Title    string `json:"title"`
+	Target   string `json:"target"`   // kb-知识库 / note-笔记
+	DestID   string `json:"destId"`   // 知识库 ID；笔记为空
+	DestName string `json:"destName"` // 知识库名称；笔记为「笔记」
+	RefID    string `json:"refId"`    // 知识库 media_id / 笔记 note_id
+	FileName string `json:"fileName"` // 入库文件名（仅 kb）
+	SentAt   int64  `json:"sentAt"`
+}
+
+const imaSendRecordPrefix = "ima_sent"
+
+func imaSendRecordKey(enid, target, destID string) string {
+	return imaSendRecordPrefix + ":" + enid + "|" + target + "|" + destID
+}
+
+// SetImaSendRecord 写入发送成功记录
+func (c *ConfigsData) SetImaSendRecord(record *ImaSendRecord) error {
+	return c.badgerDB.Set(imaSendRecordKey(recordKeyPart(record.Enid), record.Target, recordKeyPart(record.DestID)), record)
+}
+
+// GetImaSendRecord 查询发送记录，不存在返回 false
+func (c *ConfigsData) GetImaSendRecord(enid, target, destID string) (*ImaSendRecord, bool) {
+	var record ImaSendRecord
+	if err := c.badgerDB.Get(imaSendRecordKey(recordKeyPart(enid), target, recordKeyPart(destID)), &record); err != nil {
+		return nil, false
+	}
+	return &record, true
+}
+
+// GetAllImaSendRecords 列出全部发送记录（按时间倒序）
+func (c *ConfigsData) GetAllImaSendRecords() []ImaSendRecord {
+	rawResults, err := c.badgerDB.GetAllByPrefix(imaSendRecordPrefix, nil)
+	if err != nil {
+		return nil
+	}
+	records := make([]ImaSendRecord, 0, len(rawResults))
+	for _, rawValue := range rawResults {
+		rawJSON, err := jsoniter.Marshal(rawValue)
+		if err != nil {
+			continue
+		}
+		var record ImaSendRecord
+		if err := jsoniter.Unmarshal(rawJSON, &record); err != nil {
+			continue
+		}
+		records = append(records, record)
+	}
+	sort.Slice(records, func(i, j int) bool {
+		return records[i].SentAt > records[j].SentAt
+	})
+	return records
+}
+
+// recordKeyPart 记录键中禁用 "|" 分隔符，避免 enid/destID 注入破坏键结构
+func recordKeyPart(part string) string {
+	return strings.ReplaceAll(part, "|", "_")
 }

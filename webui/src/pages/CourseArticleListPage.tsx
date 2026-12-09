@@ -1,7 +1,8 @@
-import { ArrowLeft, Clock3, FileText, Headphones, LayoutGrid, List, Loader2, Play, Rows4, SortAsc, SortDesc } from "lucide-react"
+import { ArrowLeft, Clock3, FileText, Headphones, LayoutGrid, List, Loader2, Play, Rows4, Send, SortAsc, SortDesc } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { api, type CourseArticleItem, type CourseArticleListResponse, type CourseInfoResponse } from "@/api"
+import { SendToImaDialog, type SendToImaTarget } from "@/components/ima/SendToImaDialog"
 import { QuickDownloadButtons, type QuickDownloadOption } from "@/components/download/QuickDownloadButtons"
 import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
@@ -63,6 +64,7 @@ export function CourseArticleListPage() {
   const [finished, setFinished] = useState(false)
   const [maxId, setMaxId] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [imaTarget, setImaTarget] = useState<SendToImaTarget | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -260,6 +262,20 @@ export function CourseArticleListPage() {
         <FileText className="mr-2 size-icon-md" />
         查看文章
       </Button>
+      <Button
+        onClick={() =>
+          setImaTarget({
+            mode: "article",
+            aType: 1,
+            enid: item.enid,
+            title: item.title,
+          })
+        }
+        variant="outline"
+      >
+        <Send className="mr-2 size-icon-md" />
+        发送到 ima
+      </Button>
       <QuickDownloadButtons
         onDownload={(downloadType) =>
           api.download.course({
@@ -343,6 +359,19 @@ export function CourseArticleListPage() {
               <Play className="mr-2 size-icon-md" />
               播放全部
             </Button>
+            <Button
+              onClick={() =>
+                setImaTarget({
+                  mode: "course",
+                  enid,
+                  title: courseTitle,
+                })
+              }
+              variant="outline"
+            >
+              <Send className="mr-2 size-icon-md" />
+              发送到 ima
+            </Button>
             <Button onClick={openCourseDetail} variant="outline">
               <FileText className="mr-2 size-icon-md" />
               课程详情
@@ -421,6 +450,8 @@ export function CourseArticleListPage() {
           </Button>
         </div>
       ) : null}
+
+      <SendToImaDialog onOpenChange={(open) => setImaTarget(open ? imaTarget : null)} open={imaTarget !== null} target={imaTarget} />
     </main>
   )
 }

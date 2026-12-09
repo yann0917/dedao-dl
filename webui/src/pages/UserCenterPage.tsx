@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { Loader2, LogOut, RefreshCcw, SwitchCamera } from "lucide-react"
 import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
+import { ImaSettingsCard } from "@/components/settings/ImaSettingsCard"
 import { cn } from "@/lib/cn"
 import { useUserCenter } from "@/hooks/useUserCenter"
 
@@ -193,6 +194,9 @@ export function UserCenterPage() {
           {ebookVip?.err_tips ? <p className="pt-3 text-sm text-warning">{ebookVip.err_tips}</p> : null}
         </div>
       </section>
+
+      {/* ima 设置 */}
+      <ImaSettingsCard />
 
       {/* 账号管理 */}
       <section>
