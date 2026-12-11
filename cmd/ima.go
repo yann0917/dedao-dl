@@ -14,12 +14,15 @@ import (
 
 	"github.com/yann0917/dedao-dl/cmd/app"
 	"github.com/yann0917/dedao-dl/config"
-	"github.com/yann0917/dedao-dl/ima"
+	ima "github.com/yann0917/ima-go"
 	"github.com/yann0917/dedao-dl/services"
 	"github.com/yann0917/dedao-dl/utils"
 )
 
 const imaArticleAppID = "1632426125495894021"
+
+// imaSendInterval 批量发送逐篇固定间隔（严格串行，无并发）
+const imaSendInterval = time.Second
 
 var (
 	imaKBName       string
@@ -370,31 +373,38 @@ func imaSendCourse(ctx context.Context, client *ima.Client, target, destID, dest
 			SentAt:   time.Now().Unix(),
 		}
 
-		if target == "kb" {
-			fileName := imaOrderedFileName(title, article.OrderNum, len(list.List))
-			mediaID, _, err := client.UploadMarkdown(ctx, destID, fileName, markdown, imaAllowDup)
-			if err != nil {
-				failed++
-				fmt.Printf("失败：%v\n", err)
-				continue
+		sendErr := ima.RetryOnRateLimit(func() error {
+			if target == "kb" {
+				fileName := imaOrderedFileName(title, article.OrderNum, len(list.List))
+				mediaID, finalName, err := client.UploadMarkdown(ctx, destID, fileName, markdown, imaAllowDup)
+				if err != nil {
+					return err
+				}
+				record.RefID = mediaID
+				record.FileName = finalName
+				return nil
 			}
-			record.RefID = mediaID
-			record.FileName = fileName
-		} else {
 			noteID, err := client.ImportDoc(ctx, imaNoteContent(title, markdown), destID)
 			if err != nil {
-				failed++
-				fmt.Printf("失败：%v\n", err)
-				continue
+				return err
 			}
 			record.RefID = noteID
+			return nil
+		}, func(wait time.Duration, attempt, maxAttempts int) {
+			fmt.Printf("\n  触发 ima 频控，等待 %s 后自动重试（%d/%d）… ", wait, attempt, maxAttempts)
+		})
+		if sendErr != nil {
+			failed++
+			fmt.Printf("失败：%v\n", sendErr)
+			continue
 		}
 		if err := config.Instance.SetImaSendRecord(record); err != nil {
 			fmt.Printf("（记录写入失败：%v）", err)
 		}
 		completed++
 		fmt.Println("完成")
-		time.Sleep(500 * time.Millisecond)
+		// 严格串行 + 每篇固定间隔，避免触发 ima 频控（110021）与得到侧风控
+		time.Sleep(imaSendInterval)
 	}
 
 	if failed > 0 {

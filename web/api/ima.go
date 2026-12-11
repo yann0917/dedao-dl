@@ -12,13 +12,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/yann0917/dedao-dl/cmd/app"
 	"github.com/yann0917/dedao-dl/config"
-	"github.com/yann0917/dedao-dl/ima"
+	ima "github.com/yann0917/ima-go"
 	"github.com/yann0917/dedao-dl/services"
 	"github.com/yann0917/dedao-dl/utils"
 )
 
 // imaArticleAppID 文稿详情接口固定 appID
 const imaArticleAppID = "1632426125495894021"
+
+// imaSendInterval 批量发送逐篇固定间隔（严格串行，无并发）
+const imaSendInterval = time.Second
 
 type imaStatusData struct {
 	Configured bool   `json:"configured"`
@@ -139,7 +142,7 @@ type imaSendRequest struct {
 	KnowledgeBaseID   string `json:"knowledgeBaseId"`
 	KnowledgeBaseName string `json:"knowledgeBaseName"` // 仅用于展示发送记录
 	AllowDuplicate    bool   `json:"allowDuplicate"`
-	Resend            bool   `json:"resend"` // 忽略同步记录重新发送
+	Resend            bool   `json:"resend"`       // 忽略同步记录重新发送
 	NotebookName      string `json:"notebookName"` // 笔记目标：归档笔记本名称或 ID（不存在时自动创建）
 
 	AType      int    `json:"aType"`      // 单篇发送：1-课程文稿 2-听书文稿
@@ -362,7 +365,18 @@ func runImaSend(session *downloadSession, client *ima.Client, req *imaSendReques
 			continue
 		}
 
-		refID, fileName, err := sendMarkdownToIma(ctx, client, req, destID, item, title, markdown, total)
+		// 发送（串行 + 篇间隔限速），触发 ima 频控时退避自动重试
+		var refID, fileName string
+		err = ima.RetryOnRateLimit(func() error {
+			refID, fileName, err = sendMarkdownToIma(ctx, client, req, destID, item, title, markdown, total)
+			return err
+		}, func(wait time.Duration, attempt, maxAttempts int) {
+			session.publish(downloadEvent{
+				Type:    "log",
+				Level:   "warning",
+				Message: fmt.Sprintf("触发 ima 频控，等待 %s 后自动重试（%d/%d）：%s", wait, attempt, maxAttempts, item.Title),
+			})
+		})
 		if err != nil {
 			failed++
 			failedNames = append(failedNames, item.Title)
@@ -398,9 +412,9 @@ func runImaSend(session *downloadSession, client *ima.Client, req *imaSendReques
 			CurrentName: item.Title,
 		})
 
-		// 简单限速，避免触发 ima 请求频控（110021）
+		// 简单限速：批量严格串行 + 每篇固定间隔，避免触发 ima 频控（110021）与得到侧风控
 		if current < total {
-			time.Sleep(500 * time.Millisecond)
+			time.Sleep(imaSendInterval)
 		}
 	}
 
