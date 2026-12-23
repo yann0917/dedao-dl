@@ -1,3 +1,11 @@
+FROM node:24-alpine AS webui
+
+WORKDIR /webui
+COPY webui/package.json webui/package-lock.json ./
+RUN npm ci
+COPY webui/ .
+RUN npm run build
+
 FROM golang:1.26-alpine3.24 AS builder
 
 LABEL stage=gobuilder
@@ -5,11 +13,13 @@ LABEL stage=gobuilder
 WORKDIR /build
 # RUN adduser -u 10001 -D app-runner
 
-ENV GOPROXY https://goproxy.cn
+ENV GOPROXY=https://goproxy.cn
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
+
+COPY --from=webui /webui/dist ./webui/dist
 
 ARG TARGETPLATFORM
 

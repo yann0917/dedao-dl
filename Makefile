@@ -1,5 +1,5 @@
 # Go parameters
-.PHONY: build test clean run build-race build-linux build-osx build-windows test-race enable-race
+.PHONY: build test clean run build-race build-linux build-osx build-windows build-webui test-race enable-race
 
 all: clean setup build-linux build-osx build-windows
 
@@ -15,22 +15,26 @@ GOCLEAN=$(GOCMD) clean
 GOTEST=$(GOCMD) test
 GOGET=$(GOCMD) get
 TARGET_EXEC=dedao-dl
+WEBUI_DIR=webui
 
 setup:
 	mkdir -p Releases
 
-build-linux: setup
+build-webui:
+	cd $(WEBUI_DIR) && npm ci && npm run build
+
+build-linux: setup build-webui
 	$(BUILD_ENV) GOARCH=amd64 GOOS=linux $(GOBUILD) $(GOTAGS) $(LDFLAGS) -o Releases/$(TARGET_EXEC)-linux-amd64
 
-build-osx: setup
+build-osx: setup build-webui
 	$(BUILD_ENV) GOARCH=amd64 GOOS=darwin $(GOBUILD) $(GOTAGS) $(LDFLAGS) -o Releases/$(TARGET_EXEC)-darwin-amd64
 
-build-windows: setup
+build-windows: setup build-webui
 	$(BUILD_ENV) GOARCH=amd64 GOOS=windows $(GOBUILD) $(GOTAGS) $(LDFLAGS) -o Releases/$(TARGET_EXEC)-windows-amd64.exe
 
 default: all
 
-build:
+build: build-webui
 	$(BUILD_ENV) $(GOBUILD) $(RACE) $(GOTAGS) $(LDFLAGS) -o $(TARGET_EXEC) -v .
 
 test:

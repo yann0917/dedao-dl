@@ -10,9 +10,7 @@ mkdir -p "$RELEASE_DIR"
 
 echo "start build webui >>>"
 cd "$WEBUI_DIR"
-if [ ! -d node_modules ]; then
-  npm ci
-fi
+npm ci
 npm run build
 
 cd "$ROOT_DIR"
