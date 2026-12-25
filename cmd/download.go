@@ -12,6 +12,10 @@ import (
 var downloadType, courseMerge, courseComment, courseOrder = 1, false, false, false
 var downloadResume, downloadForce = true, false
 
+// 电子书下载开关：get_pages 风控为按请求次数零容忍，v1.3.7 实测 2~3 个请求即触发封号
+// （降频 + 随机延迟无效，且连累同账号网页端阅读），风控尺度放开前保持 false
+const ebookDownloadEnabled = false
+
 var downloadCmd = &cobra.Command{
 	Use:   "dl",
 	Short: "下载已购买课程，并转换成 PDF & 音频",
@@ -101,7 +105,7 @@ https://www.dedao.cn/audioBook/detail?id=ZV1po7jlgBdObqZXy0GNR4wLzxya5v`,
 
 var dlEbookCmd = &cobra.Command{
 	Use:   "dle",
-	Short: "下载电子书",
+	Short: "下载电子书（已停用）",
 	Long: `使用 dedao-dl dle 下载电子书
 -t 指定下载格式, 1:html, 2:PDF文档, 3:epub, 4:markdown笔记, 默认 html
 参数支持:
@@ -112,6 +116,9 @@ https://www.dedao.cn/ebook/reader?id=N5lDqb9b47pXZxGn1kBzPlMyQArYv0qQOL0qe85E2aV
 	Example: "dedao-dl dle 123 -t 1\ndedao-dl dle N5lDqb9b47pXZxGn1kBzPlMyQArYv0qQOL0qe85E2aVKdo9jNgOLRmDJ6nXLm16K -t 1",
 	PreRunE: AuthFunc,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if !ebookDownloadEnabled {
+			return errors.New("电子书下载已停用（账号风控保护，实测降频无法避免封号），请使用 Web 端在线阅读")
+		}
 		if len(args) > 1 {
 			return errors.New("参数错误")
 		}
