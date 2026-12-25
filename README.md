@@ -9,10 +9,6 @@
 
 ## 特别声明
 
-不要下载电子书！！！不要下载电子书！！！ 不要下载电子书！！！
-
-**⚡ 电子书下载已下架**：因下载接口触发账号风控，为保护账号，电子书下载功能已停用（CLI `dle` 与 Web UI 下载入口调用时会直接返回提示），在线阅读及课程、听书等其他功能不受影响。恢复时间视风控情况另行更新。
-
 仅供个人学习使用，请尊重版权，内容版权均为得到所有，请勿传播内容！！！
 
 仅供个人学习使用，请尊重版权，内容版权均为得到所有，请勿传播内容！！！
@@ -28,8 +24,8 @@
 * 课程可生成PDF，文稿生成 Markdown 文档，也可生成 mp3 文件
 * 每天听本书可下载音频，文稿生成 pdf、Markdown 文档
 * 课程 / 听书文稿可发送到 ima 知识库或笔记（支持单篇与整课批量，本地记录自动去重）
-* ~~电子书可下载 html, pdf, epub~~（已下架，见特别声明）
-* ~~电子书读书笔记可导出为 markdown~~（已下架，见特别声明）
+* 电子书可下载 html, pdf, epub（低频限速下载，请求间隔约 5 秒并叠加 0.3~2 秒随机延迟，防止触发风控）
+* 电子书读书笔记可导出为 markdown
 * 可切换登录账号
 
 ## Web UI 使用说明
@@ -163,7 +159,7 @@ Available Commands:
   completion  Generate the autocompletion script for the specified shell
   course      获取我购买过课程
   dl          下载已购买课程，并转换成 PDF & 音频
-  dle         下载电子书（已停用）
+  dle         下载电子书
   dlo         下载每天听本书音频 & 文稿
   ebook       获取我的电子书架
   free        获取免费专区课程
@@ -348,9 +344,7 @@ dedao-dl clean cache
 
 注意：生成 PDF 的时候，操作过于频繁会触发 `496 NoCertificate` , 因此每次生成一次PDF sleep 0~5秒, 尽管如此，还是有极大可能触发操作频繁图形验证。
 
-⚠️ `dedao-dl dle` 已停用（账号风控保护），执行会直接返回提示。恢复前以下命令不可用：
-
-`dedao-dl dle 123 -t 1` 下载电子书，先通过 `dedao-dl ebook` 获取要下载的电子书 id,  下载格式, 1:html, 2:PDF文档, 3:epub (default 1)
+`dedao-dl dle 123 -t 1` 下载电子书，先通过 `dedao-dl ebook` 获取要下载的电子书 id,  下载格式, 1:html, 2:PDF文档, 3:epub (default 1)。电子书接口曾触发账号风控，现已按低频限速恢复：请求间隔约 5 秒并叠加 0.3~2 秒随机延迟，整本书耗时较长属预期行为
 
 `dedao-dl dlo 123 -t 1` 下载听书ID 123 的音频或文稿, 先通过 `dedao-dl odob` 获取要下载的听书 id, -t 下载格式, 1:mp3, 2:PDF文档, 3:markdown文档 (default 1)
 

@@ -28,26 +28,38 @@ const (
 	// 全局请求令牌桶大小：1 表示不做开局突发，恒定按速率逐个放行
 	tokenBucketSize = 1
 	// 令牌产生速率（个/秒）：0.2 = 每 5 秒最多 1 个 get_pages 请求。
-	// 此接口已触发封号，调低前先确认服务端风控尺度
 	tokenRefillRate = 0.2
+	// 每次放行叠加的随机延迟范围 [requestDelayMin, requestDelayMax)：
+	// 相邻请求间隔 = 基础间隔 ± 两次延迟之差，约 3.3~6.7 秒且不可预测，避免固定节奏触发风控
+	requestDelayMin = 300 * time.Millisecond
+	requestDelayMax = 2 * time.Second
 )
 
 // requestLimiter 请求限流器
 type requestLimiter struct {
-	tokens         int        // 当前可用令牌数；为负表示已预支（排队等待）的个数
-	maxTokens      int        // 最大令牌数
-	refillRate     float64    // 令牌填充速率（个/秒）
-	lastRefillTime time.Time  // 上次填充时间
-	mutex          sync.Mutex // 互斥锁
+	tokens         int           // 当前可用令牌数；为负表示已预支（排队等待）的个数
+	maxTokens      int           // 最大令牌数
+	refillRate     float64       // 令牌填充速率（个/秒）
+	lastRefillTime time.Time     // 上次填充时间
+	delayMin       time.Duration // 每次放行叠加的随机延迟下界
+	delayMax       time.Duration // 每次放行叠加的随机延迟上界（不含）
+	mutex          sync.Mutex    // 互斥锁
 }
 
-// newRequestLimiter 创建新的请求限流器
+// newRequestLimiter 创建生产配置的请求限流器（含随机延迟）
 func newRequestLimiter(maxTokens int, refillRate float64) *requestLimiter {
+	return newRequestLimiterWithDelay(maxTokens, refillRate, requestDelayMin, requestDelayMax)
+}
+
+// newRequestLimiterWithDelay 创建指定随机延迟范围的请求限流器；测试传 0, 0 可跳过延迟
+func newRequestLimiterWithDelay(maxTokens int, refillRate float64, delayMin, delayMax time.Duration) *requestLimiter {
 	return &requestLimiter{
 		tokens:         maxTokens,
 		maxTokens:      maxTokens,
 		refillRate:     refillRate,
 		lastRefillTime: time.Now(),
+		delayMin:       delayMin,
+		delayMax:       delayMax,
 	}
 }
 
@@ -73,8 +85,11 @@ func (r *requestLimiter) getToken() time.Duration {
 
 	// 不管桶里有没有令牌都先扣一个：扣成负数表示已预支，后到者排在更后面
 	r.tokens--
-	// 添加小的随机抖动，使请求不那么规律
-	jitter := time.Duration(rand.Float64() * 200 * float64(time.Millisecond))
+	// 在令牌桶节奏之上叠加随机延迟，使请求间隔落在 [delayMin, delayMax) 且不可预测
+	jitter := r.delayMin
+	if r.delayMax > r.delayMin {
+		jitter += time.Duration(rand.Float64() * float64(r.delayMax-r.delayMin))
+	}
 
 	// 已预支：第 n 个预支者要等到第 n 个新令牌产生的时刻
 	if r.tokens < 0 {

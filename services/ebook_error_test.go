@@ -23,8 +23,8 @@ func resetRetryTestState(t *testing.T) {
 	lastRequestTime = time.Time{}
 	antispiderMutex.Unlock()
 	// 这组用例验证重试/冷却语义，与限流无关：
-	// 生产令牌桶 1 个/0.2s 会让多次 EbookPages 调用各排队 5 秒，拖挂快速失败断言
-	globalLimiter = newRequestLimiter(100, 1000)
+	// 生产令牌桶的低速率和随机延迟会让多次 EbookPages 调用各排队数秒，拖挂快速失败断言
+	globalLimiter = newRequestLimiterWithDelay(100, 1000, 0, 0)
 
 	oldMaxRetries, oldBackoff := maxRetries, initialBackoff
 	oldCooldown := cooldownTime

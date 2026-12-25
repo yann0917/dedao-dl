@@ -6,9 +6,10 @@ import (
 	"time"
 )
 
-// 容量 5、每秒 10 个令牌：15 次并发获取里有 10 次要排队，最后一次放行不应早于约 1 秒
+// 容量 5、每秒 10 个令牌：15 次并发获取里有 10 次要排队，最后一次放行不应早于约 1 秒。
+// 本用例只验证令牌速率，用零随机延迟构造，避免拖慢测试
 func TestRequestLimiterEnforcesRate(t *testing.T) {
-	l := newRequestLimiter(5, 10)
+	l := newRequestLimiterWithDelay(5, 10, 0, 0)
 	start := time.Now()
 
 	var wg sync.WaitGroup
@@ -68,26 +69,28 @@ func TestRequestLimiterBurstCapAfterIdle(t *testing.T) {
 	}
 }
 
-// 桶耗尽后连续获取，等待时长应按排队位置递增（间隔约 1/refillRate），而不是人人等到同样的时长后一起放行
+// 桶耗尽后连续获取，等待时长应按排队位置递增（间隔约 1/refillRate），而不是人人等到同样的时长后一起放行；
+// 且每次放行都要叠加 [requestDelayMin, requestDelayMax) 的随机延迟
 func TestRequestLimiterReservesSequentially(t *testing.T) {
 	l := newRequestLimiter(tokenBucketSize, tokenRefillRate)
 
-	// 耗尽初始令牌，返回值只含 0~200ms 抖动
+	// 耗尽初始令牌，桶未空时返回值只含随机延迟
 	for i := 0; i < tokenBucketSize; i++ {
-		if w := l.getToken(); w > 250*time.Millisecond {
-			t.Fatalf("第 %d 次获取等待 %v，桶未空时不应超过抖动上限", i+1, w)
+		w := l.getToken()
+		if w < requestDelayMin || w >= requestDelayMax {
+			t.Fatalf("第 %d 次获取等待 %v，期望落在随机延迟区间 [%v, %v)", i+1, w, requestDelayMin, requestDelayMax)
 		}
 	}
 
-	// 桶空：第 n 个排队者要等到第 n 个补充令牌，间隔约 1/tokenRefillRate
+	// 桶空：第 n 个排队者要等到第 n 个补充令牌加随机延迟，基础间隔约 1/tokenRefillRate
 	waits := make([]time.Duration, 3)
 	for i := 0; i < 3; i++ {
 		waits[i] = l.getToken()
 	}
 	for i, w := range waits {
 		want := time.Duration(float64(i+1)/tokenRefillRate) * time.Second
-		if w < want-100*time.Millisecond || w > want+250*time.Millisecond {
-			t.Fatalf("第 %d 个排队者等待 %v，期望约 %v", i+1, w, want)
+		if w < want+requestDelayMin-100*time.Millisecond || w > want+requestDelayMax {
+			t.Fatalf("第 %d 个排队者等待 %v，期望约 %v 加随机延迟 [%v, %v)", i+1, w, want, requestDelayMin, requestDelayMax)
 		}
 	}
 }
