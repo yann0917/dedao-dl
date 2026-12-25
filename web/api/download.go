@@ -39,10 +39,6 @@ type ebookDownloadRequest struct {
 	Title        string `json:"title"`
 }
 
-// 电子书下载开关：get_pages 风控为按请求次数零容忍，v1.3.7 实测 2~3 个请求即触发封号
-// （降频 + 随机延迟无效，且连累同账号网页端阅读），风控尺度放开前保持 false
-const ebookDownloadEnabled = false
-
 type downloadStartResponse struct {
 	SessionID    string `json:"sessionId"`
 	Target       string `json:"target"`
@@ -174,11 +170,6 @@ func downloadAudio(c *gin.Context) {
 }
 
 func downloadEbook(c *gin.Context) {
-	if !ebookDownloadEnabled {
-		fail(c, http.StatusForbidden, "电子书下载已停用（账号风控保护，实测降频无法避免封号），请使用在线阅读")
-		return
-	}
-
 	var req ebookDownloadRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "电子书下载参数无效")
