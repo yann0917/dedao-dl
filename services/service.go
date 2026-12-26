@@ -118,7 +118,19 @@ func NewService(co *CookieOptions) *Service {
 	client.SetTimeout(60 * time.Second)
 	client.SetBaseURL(baseURL).
 		SetCookies(cookies).
-		SetHeader("User-Agent", UserAgent)
+		SetHeaders(map[string]string{
+			"User-Agent":         UserAgent,
+			"Accept":             "application/json, text/plain, */*",
+			"Accept-Language":    "zh-CN,zh;q=0.9,en;q=0.8",
+			"Referer":            "https://www.dedao.cn/",
+			"Origin":             "https://www.dedao.cn",
+			"sec-ch-ua":          `"Chromium";v="156", "Google Chrome";v="156", "Not-A.Brand";v="99"`,
+			"sec-ch-ua-mobile":   "?0",
+			"sec-ch-ua-platform": `"macOS"`,
+			"Sec-Fetch-Dest":     "empty",
+			"Sec-Fetch-Mode":     "cors",
+			"Sec-Fetch-Site":     "same-origin",
+		})
 
 	return &Service{client: client}
 }
