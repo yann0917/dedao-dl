@@ -43,12 +43,12 @@ func EbookInfo(enID string) (info *services.EbookInfo, err error) {
 	return
 }
 
-// downloadPageLayout 按屏幕尺寸下载的版式，参数形态与官方网页端单栏竖屏一致：
-// 正常整屏页（而非 60000×200000 超大画布），单次请求负载小、请求特征贴近正常阅读。
+// downloadPageLayout 按屏幕尺寸下载的版式，取自官方网页端单栏竖屏实测抓包值：
+// 宽>高的常规窗口视口（而非 60000×200000 超大画布），单次请求负载小、请求特征贴近正常阅读。
 // 每章会按 is_end 翻多批，页数比大画布多，但下游 HTML/PDF/EPUB 管线本就按多页列表处理
 var downloadPageLayout = services.EbookPageLayout{
 	Width:        726,
-	Height:       900,
+	Height:       583,
 	FontSize:     20,
 	LineHeight:   2,
 	FontFamily:   "pingfang",
