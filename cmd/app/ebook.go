@@ -43,21 +43,26 @@ func EbookInfo(enID string) (info *services.EbookInfo, err error) {
 	return
 }
 
-// downloadPageLayout 按屏幕尺寸下载的版式，取自官方网页端单栏竖屏实测抓包值：
-// 宽>高的常规窗口视口（而非 60000×200000 超大画布），单次请求负载小、请求特征贴近正常阅读。
-// 每章会按 is_end 翻多批，页数比大画布多，但下游 HTML/PDF/EPUB 管线本就按多页列表处理
+// downloadPageLayout 按屏幕尺寸下载的版式，参数集取自官方网页端「单栏」模式
+// （JS 常量表 Pe[SINGLE_PAGE] + 真实抓包 1000×900）：width=窗口宽原值、direction 1、
+// margin 90/90/0/100、count 2。整屏页单次负载小、请求形态与官方单栏阅读完全一致。
+// 每章按 is_end 翻多批，页数比大画布多，但下游 HTML/PDF/EPUB 管线本就按多页列表处理
 var downloadPageLayout = services.EbookPageLayout{
-	Width:        726,
-	Height:       583,
+	Width:        1000,
+	Height:       900,
 	FontSize:     20,
 	LineHeight:   2,
 	FontFamily:   "pingfang",
+	Direction:    1,
 	Density:      2,
-	MarginLeft:   30,
-	MarginRight:  30,
-	MarginTop:    60,
-	MarginBottom: 60,
+	MarginLeft:   90,
+	MarginRight:  90,
+	MarginTop:    0,
+	MarginBottom: 100,
 }
+
+// downloadPageCount 单栏模式官方每次请求取 2 页；与官方一致以保持请求形态
+const downloadPageCount = 2
 
 func EbookPage(enID string) (info *services.EbookInfo, svgContent utils.SvgContents, err error) {
 	token, err1 := getService().EbookReadToken(enID)
@@ -95,7 +100,7 @@ func EbookPage(enID string) (info *services.EbookInfo, svgContent utils.SvgConte
 		go func(i int, order services.EbookOrders) {
 			defer wgp.Done()
 
-			index, count, offset := 0, 20, 0
+			index, count, offset := 0, downloadPageCount, 0
 			stats := &downloadStats{}
 			svgList, err1 := generateEbookPages(enID, order.ChapterID, token.Token, index, count, offset, stats)
 
@@ -213,7 +218,7 @@ func generateEbookPages(enid, chapterID, token string, index, count, offset int,
 
 	if !pageList.IsEnd {
 		index += count
-		count = 20
+		count = downloadPageCount
 		list, err1 := generateEbookPages(enid, chapterID, token, index, count, offset, stats)
 		if err1 != nil {
 			return nil, fmt.Errorf("获取更多页面失败: %v", err1)

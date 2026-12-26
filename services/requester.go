@@ -342,11 +342,12 @@ type EbookPageLayout struct {
 	FontSize     int     // px，默认 16
 	LineHeight   float64 // em，默认 2
 	FontFamily   string  // 默认 pingfang
-	Density      int     // 设备像素比，默认 1；官方网页端发 2
-	MarginLeft   int     // 默认 20；官方网页端单栏 30
-	MarginRight  int     // 默认 20；官方网页端单栏 30
-	MarginTop    int     // 默认 0；官方网页端单栏 60
-	MarginBottom int     // 默认 20；官方网页端单栏 60
+	Direction    int     // 翻页方向：官方单栏 1、双栏/三栏 0；默认 0
+	Density      int     // 设备像素比，默认 1；官方取 window.devicePixelRatio
+	MarginLeft   int     // 默认 20；官方单栏 90
+	MarginRight  int     // 默认 20；官方单栏 90
+	MarginTop    int     // 默认 0；官方单栏 0
+	MarginBottom int     // 默认 20；官方单栏 100
 }
 
 func (l EbookPageLayout) withDefaults() EbookPageLayout {
@@ -364,6 +365,9 @@ func (l EbookPageLayout) withDefaults() EbookPageLayout {
 	}
 	if l.FontFamily == "" {
 		l.FontFamily = "pingfang"
+	}
+	if l.Direction < 0 {
+		l.Direction = 0
 	}
 	if l.Density <= 0 {
 		l.Density = 1
@@ -401,7 +405,7 @@ func (s *Service) reqEbookPagesSized(chapterID, token string, index, count, offs
 			"orientation": 0,
 			"config": map[string]interface{}{
 				"density":         layout.Density,
-				"direction":       0,
+				"direction":       layout.Direction,
 				"font_name":       layout.FontFamily,
 				"font_scale":      1,
 				"font_size":       layout.FontSize,
