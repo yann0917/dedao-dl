@@ -46,11 +46,12 @@ func EbookInfo(enID string) (info *services.EbookInfo, err error) {
 // downloadPageLayout 按屏幕尺寸下载的版式，参数集取自官方网页端「单栏」模式
 // （JS 常量表 Pe[SINGLE_PAGE] + 真实抓包 1000×900）：width=窗口宽原值、direction 1、
 // margin 90/90/0/100、count 2。整屏页单次负载小、请求形态与官方单栏阅读完全一致。
-// 每章按 is_end 翻多批，页数比大画布多，但下游 HTML/PDF/EPUB 管线本就按多页列表处理
+// 字号用 16（与旧版下载产物及阅读器默认一致）：字号直接落到 SVG 文本样式并原样
+// 进入 HTML，发 20 会让正文比旧版大 25%。每章按 is_end 翻多批，下游管线按多页列表处理
 var downloadPageLayout = services.EbookPageLayout{
 	Width:        1000,
 	Height:       900,
-	FontSize:     20,
+	FontSize:     16,
 	LineHeight:   2,
 	FontFamily:   "pingfang",
 	Direction:    1,
