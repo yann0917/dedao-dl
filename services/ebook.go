@@ -193,12 +193,14 @@ func recordRequestSuccess() {
 }
 
 // 使用 BadgerDB 实现缓存相关函数
-func getEbookPageCacheKey(enid, chapterID string) string {
-	return fmt.Sprintf("%s%s:%s", ebookPageCachePrefix, enid, chapterID)
+// 缓存键带版式尺寸：不同布局的分页结果不同，换版式后旧键自然过期（TTL 24h），不会混用
+func getEbookPageCacheKey(enid, chapterID string, layout EbookPageLayout) string {
+	l := layout.withDefaults()
+	return fmt.Sprintf("%s%s:%s:%dx%d@f%d", ebookPageCachePrefix, enid, chapterID, l.Width, l.Height, l.FontSize)
 }
 
 // LoadFromCache 从缓存加载页面数据
-func LoadFromCache(enid, chapterID string) ([]string, bool) {
+func LoadFromCache(enid, chapterID string, layout EbookPageLayout) ([]string, bool) {
 	// 获取 BadgerDB 实例
 	db, err := utils.GetBadgerDB(utils.GetDefaultBadgerDBPath())
 	if err != nil {
@@ -206,7 +208,7 @@ func LoadFromCache(enid, chapterID string) ([]string, bool) {
 	}
 
 	var pages []string
-	cacheKey := getEbookPageCacheKey(enid, chapterID)
+	cacheKey := getEbookPageCacheKey(enid, chapterID, layout)
 
 	err = db.Get(cacheKey, &pages)
 	if err != nil {
@@ -217,14 +219,14 @@ func LoadFromCache(enid, chapterID string) ([]string, bool) {
 }
 
 // SaveToCache 保存页面数据到缓存
-func SaveToCache(enid, chapterID string, pages []string) error {
+func SaveToCache(enid, chapterID string, layout EbookPageLayout, pages []string) error {
 	// 获取 BadgerDB 实例
 	db, err := utils.GetBadgerDB(utils.GetDefaultBadgerDBPath())
 	if err != nil {
 		return err
 	}
 
-	cacheKey := getEbookPageCacheKey(enid, chapterID)
+	cacheKey := getEbookPageCacheKey(enid, chapterID, layout)
 	return db.SetWithTTL(cacheKey, pages, ebookPageCacheTTL)
 }
 

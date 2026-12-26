@@ -337,11 +337,16 @@ const (
 // EbookPageLayout get_pages 排版布局：宽高决定画布与分页，
 // 字号/行距/字体影响排版密度。零值字段回落到下载用默认布局
 type EbookPageLayout struct {
-	Width      int
-	Height     int
-	FontSize   int     // px，默认 16
-	LineHeight float64 // em，默认 2
-	FontFamily string  // 默认 pingfang
+	Width        int
+	Height       int
+	FontSize     int     // px，默认 16
+	LineHeight   float64 // em，默认 2
+	FontFamily   string  // 默认 pingfang
+	Density      int     // 设备像素比，默认 1；官方网页端发 2
+	MarginLeft   int     // 默认 20；官方网页端单栏 30
+	MarginRight  int     // 默认 20；官方网页端单栏 30
+	MarginTop    int     // 默认 0；官方网页端单栏 60
+	MarginBottom int     // 默认 20；官方网页端单栏 60
 }
 
 func (l EbookPageLayout) withDefaults() EbookPageLayout {
@@ -359,6 +364,21 @@ func (l EbookPageLayout) withDefaults() EbookPageLayout {
 	}
 	if l.FontFamily == "" {
 		l.FontFamily = "pingfang"
+	}
+	if l.Density <= 0 {
+		l.Density = 1
+	}
+	if l.MarginLeft <= 0 {
+		l.MarginLeft = 20
+	}
+	if l.MarginRight <= 0 {
+		l.MarginRight = 20
+	}
+	if l.MarginTop < 0 {
+		l.MarginTop = 0
+	}
+	if l.MarginBottom <= 0 {
+		l.MarginBottom = 20
 	}
 	return l
 }
@@ -380,17 +400,17 @@ func (s *Service) reqEbookPagesSized(chapterID, token string, index, count, offs
 			"offset":      offset,
 			"orientation": 0,
 			"config": map[string]interface{}{
-				"density":         1,
+				"density":         layout.Density,
 				"direction":       0,
 				"font_name":       layout.FontFamily,
 				"font_scale":      1,
 				"font_size":       layout.FontSize,
 				"height":          layout.Height,
 				"line_height":     fmt.Sprintf("%gem", layout.LineHeight),
-				"margin_bottom":   20,
-				"margin_left":     20,
-				"margin_right":    20,
-				"margin_top":      0,
+				"margin_bottom":   layout.MarginBottom,
+				"margin_left":     layout.MarginLeft,
+				"margin_right":    layout.MarginRight,
+				"margin_top":      layout.MarginTop,
 				"paragraph_space": "1em",
 				"platform":        1,
 				"width":           layout.Width,

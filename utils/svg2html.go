@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"math"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -486,12 +487,25 @@ func OneByOneHtml(eType string, index int, svgContent *SvgContent, toc []EbookTo
 		}
 	}
 
-	for _, pg := range pages {
+	for pi, pg := range pages {
+		// 章节锚点 id 只挂首页：屏幕版式下一章有多页，重复 id 会破坏 TOC 跳转
 		result += `
-<div id="` + svgContent.ChapterID + `">`
+<div`
+		if pi == 0 {
+			result += ` id="` + svgContent.ChapterID + `"`
+		}
+		result += `>`
 		lineContent := pg.lineContent
 		rects := pg.rects
 		keys := pg.keys
+
+		// 对齐阈值按本页实际版面宽度计算。屏幕版式页宽只有几百 px，
+		// 元素几何与大画布完全不同，写死 60000 会让居中/靠右判断全部失效
+		pageWidth := pg.width
+		if pageWidth <= 0 {
+			// 推断不出宽度时回退旧画布宽度，保持历史行为
+			pageWidth = reqEbookPageWidth
+		}
 
 		activeRectIdx := -1
 		for _, v := range keys {
@@ -525,10 +539,6 @@ func OneByOneHtml(eType string, index int, svgContent *SvgContent, toc []EbookTo
 					// 的文本元素，避免注释角标（Fn.Href 非空）的蓝色小字号样式污染整行正文。
 					lineStyle = findLineStyle(lineContent[v])
 				}
-				centerL := (reqEbookPageWidth / 2) * 0.9
-				centerH := (reqEbookPageWidth / 2) * 1.1
-				rightL := (reqEbookPageWidth) * 0.9
-
 				w, h := 0.0, 0.0
 				w, _ = strconv.ParseFloat(item.Width, 64)
 				h, _ = strconv.ParseFloat(item.Height, 64)
@@ -538,12 +548,21 @@ func OneByOneHtml(eType string, index int, svgContent *SvgContent, toc []EbookTo
 					w = 900
 				}
 
+				// 元素中心接近页面中线（±5%W）且起点离开左页边（>10%W，排除满宽正文/图片）判为居中；
+				// 元素中心落在右侧 10% 区域判为靠右。元素宽度未知时退化为用起点 x 判断（与旧画布行为一致）
+				elemCenter := firstX
+				if w > 0 {
+					elemCenter = firstX + w/2
+				}
+				isCentered := firstX > pageWidth*0.1 && math.Abs(elemCenter-pageWidth/2) <= pageWidth*0.05
+				isRight := elemCenter >= pageWidth*0.9
+
 				switch item.Name {
 				case "image":
 					img := ""
-					if firstX >= centerL && firstX <= centerH {
+					if isCentered {
 						style = style + "display: block;text-align:center;"
-					} else if firstX >= rightL {
+					} else if isRight {
 						style = style + "display: block;text-align:right;"
 					}
 					switch eType {
@@ -643,9 +662,9 @@ func OneByOneHtml(eType string, index int, svgContent *SvgContent, toc []EbookTo
 						hasUncloseSpan = true
 					}
 
-					if firstX >= centerL && firstX <= centerH {
+					if isCentered {
 						style += "display: block;text-align:center;"
-					} else if firstX >= rightL {
+					} else if isRight {
 						style += "display: block;text-align:right;"
 					}
 
@@ -1156,6 +1175,7 @@ func findLineStyle(line []HtmlEle) string {
 // chapterPage 是一章内单页的解析产物；bookChapter 是一章的全部页。
 type chapterPage struct {
 	chapterID   string
+	width       float64 // 本页版面宽度（px），由根节点或元素几何推算，对齐判断依赖它
 	lineContent map[float64][]HtmlEle
 	rects       []SvgRect
 	keys        []float64
@@ -1164,6 +1184,28 @@ type chapterPage struct {
 type bookChapter struct {
 	chID  string
 	pages []chapterPage
+}
+
+// svgPageWidth 推断单页 SVG 的版面宽度：优先取根节点 width 属性，
+// 缺失时退回元素几何的最大 x+width（与阅读器端 svgPageBounds 同思路）。
+// 居中/靠右等对齐判断依赖该值，不能再写死大画布宽度
+func svgPageWidth(element *svgparser.Element) float64 {
+	if w, err := strconv.ParseFloat(element.Attributes["width"], 64); err == nil && w > 0 {
+		return w
+	}
+	var maxW float64
+	for _, child := range element.Children {
+		attr := child.Attributes
+		x, errX := strconv.ParseFloat(attr["x"], 64)
+		w, errW := strconv.ParseFloat(attr["width"], 64)
+		if errX != nil || errW != nil {
+			continue
+		}
+		if x+w > maxW {
+			maxW = x + w
+		}
+	}
+	return maxW
 }
 
 // parseChapterPages 解析一章的全部页面，返回每页的 lineContent/rects/keys，
@@ -1188,6 +1230,7 @@ func parseChapterPages(svgContent *SvgContent) ([]chapterPage, error) {
 		sort.Float64s(keys)
 		pages = append(pages, chapterPage{
 			chapterID:   svgContent.ChapterID,
+			width:       svgPageWidth(element),
 			lineContent: lineContent,
 			rects:       rects,
 			keys:        keys,

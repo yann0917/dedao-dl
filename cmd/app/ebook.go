@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/yann0917/dedao-dl/services"
 	"github.com/yann0917/dedao-dl/utils"
@@ -42,6 +43,22 @@ func EbookInfo(enID string) (info *services.EbookInfo, err error) {
 	return
 }
 
+// downloadPageLayout 按屏幕尺寸下载的版式，参数形态与官方网页端单栏竖屏一致：
+// 正常整屏页（而非 60000×200000 超大画布），单次请求负载小、请求特征贴近正常阅读。
+// 每章会按 is_end 翻多批，页数比大画布多，但下游 HTML/PDF/EPUB 管线本就按多页列表处理
+var downloadPageLayout = services.EbookPageLayout{
+	Width:        726,
+	Height:       900,
+	FontSize:     20,
+	LineHeight:   2,
+	FontFamily:   "pingfang",
+	Density:      2,
+	MarginLeft:   30,
+	MarginRight:  30,
+	MarginTop:    60,
+	MarginBottom: 60,
+}
+
 func EbookPage(enID string) (info *services.EbookInfo, svgContent utils.SvgContents, err error) {
 	token, err1 := getService().EbookReadToken(enID)
 	if err1 != nil {
@@ -53,6 +70,13 @@ func EbookPage(enID string) (info *services.EbookInfo, svgContent utils.SvgConte
 	if err != nil {
 		return
 	}
+
+	bookStart := time.Now()
+	fmt.Printf("[ebook] 开始下载：%d 个章节，版式 %dx%d @%dpx（density=%d margin=%d/%d/%d/%d）\n",
+		len(info.BookInfo.Orders), downloadPageLayout.Width, downloadPageLayout.Height,
+		downloadPageLayout.FontSize, downloadPageLayout.Density,
+		downloadPageLayout.MarginLeft, downloadPageLayout.MarginRight,
+		downloadPageLayout.MarginTop, downloadPageLayout.MarginBottom)
 
 	// 使用 channel 来收集结果和错误
 	type result struct {
@@ -72,7 +96,8 @@ func EbookPage(enID string) (info *services.EbookInfo, svgContent utils.SvgConte
 			defer wgp.Done()
 
 			index, count, offset := 0, 20, 0
-			svgList, err1 := generateEbookPages(enID, order.ChapterID, token.Token, index, count, offset)
+			stats := &downloadStats{}
+			svgList, err1 := generateEbookPages(enID, order.ChapterID, token.Token, index, count, offset, stats)
 
 			if err1 != nil {
 				resultChan <- result{nil, fmt.Errorf("章节 %s 处理失败: %v", order.ChapterID, err1)}
@@ -97,6 +122,7 @@ func EbookPage(enID string) (info *services.EbookInfo, svgContent utils.SvgConte
 
 	// 收集结果
 	var firstError error
+	totalPages := 0
 	for res := range resultChan {
 		if res.err != nil {
 			if firstError == nil {
@@ -109,6 +135,7 @@ func EbookPage(enID string) (info *services.EbookInfo, svgContent utils.SvgConte
 		if res.content != nil {
 			mu.Lock()
 			svgContents = append(svgContents, res.content)
+			totalPages += len(res.content.Contents)
 			mu.Unlock()
 		}
 	}
@@ -124,22 +151,35 @@ func EbookPage(enID string) (info *services.EbookInfo, svgContent utils.SvgConte
 		fmt.Printf("警告: 部分章节处理失败，但继续处理成功的章节\n")
 	}
 
+	fmt.Printf("[ebook] 全部章节请求完成：%d/%d 章、共 %d 页、耗时 %v\n",
+		len(svgContents), len(info.BookInfo.Orders), totalPages, time.Since(bookStart).Round(time.Second))
+
 	svgContent = svgContents
 	return
 }
 
-func generateEbookPages(enid, chapterID, token string, index, count, offset int) (svgList []string, err error) {
+// downloadStats 记录单章的 get_pages 请求情况，用于章节级日志与现场排查
+type downloadStats struct {
+	requests int
+}
+
+func generateEbookPages(enid, chapterID, token string, index, count, offset int, stats *downloadStats) (svgList []string, err error) {
 	// Try to load from cache first
-	if cachedPages, found := services.LoadFromCache(enid, chapterID); found {
-		fmt.Printf("使用缓存内容：%s\n", chapterID)
+	if cachedPages, found := services.LoadFromCache(enid, chapterID, downloadPageLayout); found {
+		fmt.Printf("使用缓存内容：%s（%d 页）\n", chapterID, len(cachedPages))
 		return cachedPages, nil
 	}
 
-	fmt.Printf("下载章节 %s\n", chapterID)
-	pageList, err := getService().EbookPages(chapterID, token, index, count, offset)
+	if index == 0 {
+		fmt.Printf("下载章节 %s\n", chapterID)
+	}
+	start := time.Now()
+	pageList, err := getService().EbookPagesSized(chapterID, token, index, count, offset, downloadPageLayout)
 	if err != nil {
 		return nil, fmt.Errorf("获取章节页面失败: %v", err)
 	}
+	stats.requests++
+	cost := time.Since(start).Round(time.Millisecond)
 
 	// 添加 nil 检查
 	if pageList == nil {
@@ -151,6 +191,7 @@ func generateEbookPages(enid, chapterID, token string, index, count, offset int)
 	}
 
 	if len(pageList.Pages) == 0 {
+		fmt.Printf("[get_pages] 章节 %s index=%d 返回 0 页（is_end=%v，耗时 %v）\n", chapterID, index, pageList.IsEnd, cost)
 		fmt.Printf("警告: 章节 %s 没有页面内容\n", chapterID)
 		return []string{}, nil
 	}
@@ -163,22 +204,28 @@ func generateEbookPages(enid, chapterID, token string, index, count, offset int)
 		svgList = append(svgList, desContents)
 	}
 
+	fmt.Printf("[get_pages] 章节 %s index=%d → %d 页 is_end=%v（耗时 %v）\n",
+		chapterID, index, len(pageList.Pages), pageList.IsEnd, cost)
+	if len(pageList.Pages) < count {
+		fmt.Printf("[get_pages] 章节 %s 本批返回页数少于请求数（%d<%d），可能是服务端单次上限，将继续按 is_end 翻页\n",
+			chapterID, len(pageList.Pages), count)
+	}
+
 	if !pageList.IsEnd {
 		index += count
 		count = 20
-		fmt.Printf("下载章节 %s 的更多页面 (索引: %d)\n", chapterID, index)
-		list, err1 := generateEbookPages(enid, chapterID, token, index, count, offset)
+		list, err1 := generateEbookPages(enid, chapterID, token, index, count, offset, stats)
 		if err1 != nil {
 			return nil, fmt.Errorf("获取更多页面失败: %v", err1)
 		}
 
 		svgList = append(svgList, list...)
 	} else {
-		fmt.Printf("章节 %s 下载完成 (共 %d 页)\n", chapterID, len(svgList))
+		fmt.Printf("章节 %s 下载完成（共 %d 页，%d 次请求）\n", chapterID, len(svgList), stats.requests)
 	}
 
 	// Save to cache
-	if err := services.SaveToCache(enid, chapterID, svgList); err != nil {
+	if err := services.SaveToCache(enid, chapterID, downloadPageLayout, svgList); err != nil {
 		fmt.Printf("警告: 无法缓存章节 %s: %v\n", chapterID, err)
 	} else {
 		fmt.Printf("已缓存章节 %s\n", chapterID)
