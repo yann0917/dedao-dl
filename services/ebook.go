@@ -890,3 +890,49 @@ func (s *Service) EbookNoteList(bookEnid string) (noteList *EbookNoteListRespons
 	}
 	return withRetry(operation, "ebook-note-list")
 }
+
+// ConfigureThrottle 在运行时覆盖 get_pages 请求的限速与重试参数，
+// 供 CLI flag 注入。不同账号风控松紧、夜间批量等场景下，调用方可调快或调慢节奏，
+// 而不必改动源码常量。语义：
+//   - rate <= 0            : 不修改令牌速率（保持 tokenRefillRate 默认）
+//   - retries < 0          : 不修改单请求重试次数（保持 maxRetries 默认）
+//   - cooldown <= 0        : 不修改反爬冷却时长（保持 cooldownTime 默认）
+//   - delayMin < 0         : 不修改随机延迟下界；= 0 表示显式去掉下界
+//   - delayMax < 0         : 不修改随机延迟上界
+//
+// 只要传入 rate > 0 或任一 delay >= 0，就会用最终参数重建全局令牌桶。
+func ConfigureThrottle(rate float64, retries int, cooldown, delayMin, delayMax time.Duration) {
+	changed := false
+
+	if retries >= 0 {
+		maxRetries = retries
+		changed = true
+	}
+	if cooldown > 0 {
+		cooldownTime = int(cooldown / time.Second)
+		changed = true
+	}
+
+	// 仅在用户显式设置 rate 或 delay 时才重建限流器，避免无谓重置计数。
+	dMin, dMax := requestDelayMin, requestDelayMax
+	needRebuild := rate > 0
+	if delayMin >= 0 {
+		dMin = delayMin
+		needRebuild = true
+	}
+	if delayMax >= 0 {
+		dMax = delayMax
+		needRebuild = true
+	}
+	if needRebuild {
+		if rate <= 0 {
+			rate = tokenRefillRate
+		}
+		globalLimiter = newRequestLimiterWithDelay(tokenBucketSize, rate, dMin, dMax)
+	}
+
+	if changed || needRebuild {
+		fmt.Printf("已调整 get_pages 限速参数：速率 %.2f 次/秒，随机延迟 %v~%v，重试 %d 次，冷却 %ds\n",
+			rate, dMin, dMax, maxRetries, cooldownTime)
+	}
+}

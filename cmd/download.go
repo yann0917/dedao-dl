@@ -4,13 +4,51 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yann0917/dedao-dl/cmd/app"
+	"github.com/yann0917/dedao-dl/services"
 )
 
 var downloadType, courseMerge, courseComment, courseOrder = 1, false, false, false
 var downloadResume, downloadForce = true, false
+
+// 电子书 get_pages 限速/重试可调参数（仅作用于 dle 电子书下载链路）。
+// 哨兵值表示“不覆盖、保持源码默认”：rate=0、retries=-1、cooldown=0、delay=-1。
+var (
+	dleRate        float64
+	dleRetries     int
+	dleCooldown    time.Duration
+	dleDelayMin    time.Duration
+	dleDelayMax    time.Duration
+	dleRetriesSet  bool
+	dleDelayMinSet bool
+	dleDelayMaxSet bool
+)
+
+// applyThrottleFlags 将 dle 的限速 flag 转成“是否覆盖”的语义并下发给 services。
+// 未显式设置的参数传“不修改”的哨兵值，避免误改默认节奏。
+func applyThrottleFlags() {
+	rate := 0.0
+	if dleRate > 0 {
+		rate = dleRate
+	}
+	retries := -1
+	if dleRetriesSet {
+		retries = dleRetries
+	}
+	cooldown := dleCooldown // 0 表示不修改
+	// delay: 负值=不修改；0=显式去掉该项；正值=覆盖
+	dMin, dMax := time.Duration(-1), time.Duration(-1)
+	if dleDelayMinSet {
+		dMin = dleDelayMin
+	}
+	if dleDelayMaxSet {
+		dMax = dleDelayMax
+	}
+	services.ConfigureThrottle(rate, retries, cooldown, dMin, dMax)
+}
 
 var downloadCmd = &cobra.Command{
 	Use:   "dl",
@@ -110,7 +148,17 @@ var dlEbookCmd = &cobra.Command{
 其中 enid 为阅读链接里的 id 参数, 例如:
 https://www.dedao.cn/ebook/reader?id=N5lDqb9b47pXZxGn1kBzPlMyQArYv0qQOL0qe85E2aVKdo9jNgOLRmDJ6nXLm16K`,
 	Example: "dedao-dl dle 123 -t 1\ndedao-dl dle N5lDqb9b47pXZxGn1kBzPlMyQArYv0qQOL0qe85E2aVKdo9jNgOLRmDJ6nXLm16K -t 1",
-	PreRunE: AuthFunc,
+	PreRunE: func(cmd *cobra.Command, args []string) error {
+		if err := AuthFunc(cmd, args); err != nil {
+			return err
+		}
+		// 记录哪些限速 flag 被显式设置，以区分“未传”与“传了 0”。
+		dleRetriesSet = cmd.Flags().Changed("retries")
+		dleDelayMinSet = cmd.Flags().Changed("delay-min")
+		dleDelayMaxSet = cmd.Flags().Changed("delay-max")
+		applyThrottleFlags()
+		return nil
+	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) > 1 {
 			return errors.New("参数错误")
@@ -167,4 +215,11 @@ func init() {
 	dlOdobCmd.PersistentFlags().BoolVar(&downloadResume, "resume", true, "断点续传：跳过已完成且时长校验通过的音频（默认开启）")
 	dlOdobCmd.PersistentFlags().BoolVar(&downloadForce, "force", false, "强制重新下载音频，忽略已有文件与进度记录")
 	dlEbookCmd.PersistentFlags().IntVarP(&downloadType, "downloadType", "t", 1, "下载格式, 1:html, 2:PDF文档, 3:epub, 4:markdown笔记")
+
+	// 电子书 get_pages 限速/重试可调 flag（默认与源码常量一致，不传则行为不变）。
+	dlEbookCmd.PersistentFlags().Float64Var(&dleRate, "rate", 0, "get_pages 令牌速率(次/秒)，0=用默认0.2(每5秒1次)；调大可提速但更易触发风控")
+	dlEbookCmd.PersistentFlags().IntVar(&dleRetries, "retries", 0, "单请求最大重试次数，默认3")
+	dlEbookCmd.PersistentFlags().DurationVar(&dleCooldown, "cooldown", 0, "触发反爬后的冷却时长，如 60s/2m；0=用默认60s")
+	dlEbookCmd.PersistentFlags().DurationVar(&dleDelayMin, "delay-min", -1, "每次请求随机延迟下界，-1=用默认300ms；设0可去掉下界")
+	dlEbookCmd.PersistentFlags().DurationVar(&dleDelayMax, "delay-max", -1, "每次请求随机延迟上界，-1=用默认2s；设0去掉抖动")
 }
