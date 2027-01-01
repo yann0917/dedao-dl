@@ -487,6 +487,15 @@ func OneByOneHtml(eType string, index int, svgContent *SvgContent, toc []EbookTo
 		}
 	}
 
+	// 相邻页边界去重：服务端分页会把上一页末行重复渲染到下一页首行（issue #375）
+	pages = dedupePageOverlap(pages)
+
+	// 重排格式（html/epub）把折行合并回完整段落，恢复文字自动重排；
+	// PDF 保持逐页版面，不做合并
+	if eType != eBookTypePdf {
+		pages = mergeWrappedLines(pages)
+	}
+
 	for pi, pg := range pages {
 		// 章节锚点 id 只挂首页：屏幕版式下一章有多页，重复 id 会破坏 TOC 跳转
 		result += `
@@ -1157,6 +1166,149 @@ func GenLineContentByElement(chapterID string, element *svgparser.Element) (line
 	return
 }
 
+// rowEndsBlock 判断一个视觉行是否结束了文本块：
+// 从行尾向前找最后一个普通文本元素（跳过脚注角标/上下标与图片），
+// 其 newline="true" 即块结束标记；纯图片行视为块结束。
+func rowEndsBlock(row []HtmlEle) bool {
+	for i := len(row) - 1; i >= 0; i-- {
+		if row[i].Name != "text" || row[i].IsFn || row[i].IsSub {
+			continue
+		}
+		return row[i].Newline
+	}
+	return true
+}
+
+// wrapGapContinuationMax 续行衔接的 offset 间隙上限：
+// 真实样本实测续行间隙恒为 5、段落间隙 ≥24（版权页 40~57，正文 24~45、271）。
+// 仅在行尾缺失 newline 标记时兜底（如行尾是脚注角标图片，生成器会漏打块结束标记）
+const wrapGapContinuationMax = 12
+
+// rowLastTextEndOffset 行内最后一个普通文本元素的 offset+len（字节）
+func rowLastTextEndOffset(row []HtmlEle) (int, bool) {
+	for i := len(row) - 1; i >= 0; i-- {
+		if row[i].Name != "text" || row[i].IsFn || row[i].IsSub {
+			continue
+		}
+		off, err1 := strconv.ParseFloat(row[i].Offset, 64)
+		ln, err2 := strconv.ParseFloat(row[i].Len, 64)
+		if err1 != nil || err2 != nil {
+			return 0, false
+		}
+		return int(off + ln), true
+	}
+	return 0, false
+}
+
+// rowFirstTextOffset 行内第一个普通文本元素的 offset
+func rowFirstTextOffset(row []HtmlEle) (int, bool) {
+	for i := 0; i < len(row); i++ {
+		if row[i].Name != "text" || row[i].IsFn || row[i].IsSub {
+			continue
+		}
+		off, err := strconv.ParseFloat(row[i].Offset, 64)
+		if err != nil {
+			return 0, false
+		}
+		return int(off), true
+	}
+	return 0, false
+}
+
+// rowText 行内全部文本元素的纯文本（图片/脚注角标不计入）
+func rowText(row []HtmlEle) string {
+	var sb strings.Builder
+	for _, el := range row {
+		if el.Name != "text" {
+			continue
+		}
+		sb.WriteString(el.Content)
+	}
+	return sb.String()
+}
+
+// dedupePageOverlap 相邻页边界去重：服务端按页渲染时，上一页的最后一行会重复
+// 渲染到下一页首行（issue #375，报告人在原始 EPUB 中实测每个页边界处同一行
+// 连续出现两次，且拼接断句后表现为重复句子）。规则：下一页开头与上一页结尾
+// 文本完全相同的行视为重复渲染，丢弃下一页侧；逐行向前比对以兼容多行重叠。
+func dedupePageOverlap(pages []chapterPage) []chapterPage {
+	for i := 1; i < len(pages); i++ {
+		prev, cur := &pages[i-1], &pages[i]
+		if len(prev.keys) == 0 || len(cur.keys) == 0 {
+			continue
+		}
+		drop := 0
+		for k := 0; k < len(cur.keys); k++ {
+			pi := len(prev.keys) - 1 - k
+			if pi < 0 {
+				break
+			}
+			headText := rowText(cur.lineContent[cur.keys[k]])
+			if headText == "" || headText != rowText(prev.lineContent[prev.keys[pi]]) {
+				break
+			}
+			drop++
+		}
+		for _, y := range cur.keys[:drop] {
+			delete(cur.lineContent, y)
+		}
+		cur.keys = cur.keys[drop:]
+	}
+	return pages
+}
+
+// mergeWrappedLines 把被版式折行的视觉行合并回完整段落。
+// SVG 每个文本块的最后一个字符带 newline="true"（块结束标记，块内续行不带；
+// 已用真实样本验证：续行衔接处 offset 间隙恒为 5，段落间隙 ≥24）。
+// 旧 60000px 宽画布一段恰好占一行，"视觉行=段落" 侥幸成立；屏幕版式把段落
+// 折成多个视觉行，逐行包 <p> 会让折行处变成硬换行（EPUB 不再自动重排）。
+// 合并后每行（key=段落首行 y）就是一个完整段落，可跨页衔接。
+func mergeWrappedLines(pages []chapterPage) []chapterPage {
+	out := make([]chapterPage, 0, len(pages))
+	hostPage, hostKey := -1, 0.0 // 当前未闭合段落宿主页下标与行 key
+	prevEnds := true
+	var prevRow []HtmlEle
+
+	for _, pg := range pages {
+		mp := chapterPage{
+			chapterID:   pg.chapterID,
+			width:       pg.width,
+			lineContent: make(map[float64][]HtmlEle, len(pg.lineContent)),
+			rects:       pg.rects,
+			keys:        make([]float64, 0, len(pg.keys)),
+		}
+		for _, y := range pg.keys { // keys 已按 y 升序
+			row := pg.lineContent[y]
+			ends := prevEnds
+			if !ends {
+				// 上一行声称续行，但行尾缺标记时（脚注角标收尾）标记不可靠，
+				// 用 offset 间隙兜底：间隙达到段落级特征则视为块结束
+				if e1, ok1 := rowLastTextEndOffset(prevRow); ok1 {
+					if o2, ok2 := rowFirstTextOffset(row); ok2 && o2-e1 > wrapGapContinuationMax {
+						ends = true
+					}
+				}
+			}
+			if ends || hostPage < 0 {
+				// 开启新段落
+				mp.lineContent[y] = append([]HtmlEle(nil), row...)
+				mp.keys = append(mp.keys, y)
+				hostPage, hostKey = len(out), y // 当前页 append 后的下标
+			} else if hostPage == len(out) {
+				// 宿主段落就在当前页（尚未 append）
+				mp.lineContent[hostKey] = append(mp.lineContent[hostKey], row...)
+			} else {
+				// 上一行未结束文本块：并入宿主段落（跨页）
+				out[hostPage].lineContent[hostKey] = append(out[hostPage].lineContent[hostKey], row...)
+			}
+			prevEnds = rowEndsBlock(row)
+			prevRow = row
+		}
+		out = append(out, mp)
+	}
+	return out
+}
+
 // findLineStyle 从行尾向前查找本行“正文”样式：
 // 跳过注释角标（AnchorName 非空）与图片，避免角标蓝色小字号污染整行正文；
 // 若整行都是角标/图片，则回退到行末元素样式。
@@ -1443,13 +1595,8 @@ func parseAttrNewline(attr map[string]string) bool {
 				}
 			}
 
-			// 检查内容长度，上标通常很短
-			if len, lenOk := attr["len"]; lenOk {
-				lenInt, _ := strconv.ParseFloat(len, 64)
-				if lenInt <= 5 { // 上标通常只有几个字符
-					return false
-				}
-			}
+			// 注意：不能用 len 判断上标——len 是字节数，中文字符恒为 3，
+			// 按 len<=5 过滤会把全部中文行尾的段落结束标记误杀（#260 引入，已移除）
 		}
 		return true
 	}

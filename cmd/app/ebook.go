@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -210,8 +211,26 @@ func generateEbookPages(enid, chapterID, token string, index, count, offset int,
 		svgList = append(svgList, desContents)
 	}
 
-	fmt.Printf("[get_pages] 章节 %s index=%d → %d 页 is_end=%v（耗时 %v）\n",
-		chapterID, index, len(pageList.Pages), pageList.IsEnd, cost)
+	// 页区间日志：get_pages 响应自带每页文本字节区间（begin/end_offset）。
+	// 相邻页区间若重叠，即实锤服务端渲染切片把边界行画进两页（issue #375 的重复行）；
+	// 无重叠则重复另有原因，可据此排查请求姿势
+	ranges := make([]string, 0, len(pageList.Pages))
+	prevEnd := int64(-1)
+	overlapAt := ""
+	for i, item := range pageList.Pages {
+		ranges = append(ranges, fmt.Sprintf("[%d,%d)", item.BeginOffset, item.EndOffset))
+		if prevEnd >= 0 && item.BeginOffset < prevEnd {
+			overlapAt = fmt.Sprintf("注意：本批第 %d 页与前一页文本区间重叠（begin %d < 上页 end %d）",
+				i+1, item.BeginOffset, prevEnd)
+		}
+		prevEnd = item.EndOffset
+	}
+
+	fmt.Printf("[get_pages] 章节 %s index=%d → %d 页 is_end=%v 区间 %s（耗时 %v）\n",
+		chapterID, index, len(pageList.Pages), pageList.IsEnd, strings.Join(ranges, " "), cost)
+	if overlapAt != "" {
+		fmt.Println(overlapAt)
+	}
 	if len(pageList.Pages) < count {
 		fmt.Printf("[get_pages] 章节 %s 本批返回页数少于请求数（%d<%d），可能是服务端单次上限，将继续按 is_end 翻页\n",
 			chapterID, len(pageList.Pages), count)
