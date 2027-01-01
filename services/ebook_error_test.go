@@ -14,7 +14,7 @@ import (
 	"github.com/go-resty/resty/v2"
 )
 
-// resetRetryTestState 重置反爬状态、限流器与重试参数，测试结束后还原
+// resetRetryTestState 重置反爬状态、限流器、跨进程保护台账与重试参数，测试结束后还原
 func resetRetryTestState(t *testing.T) {
 	t.Helper()
 	antispiderMutex.Lock()
@@ -25,6 +25,10 @@ func resetRetryTestState(t *testing.T) {
 	// 这组用例验证重试/冷却语义，与限流无关：
 	// 生产令牌桶的低速率和随机延迟会让多次 EbookPages 调用各排队数秒，拖挂快速失败断言
 	globalLimiter = newRequestLimiterWithDelay(100, 1000, 0, 0)
+
+	// 跨进程保护台账指向临时文件且不启用当日预算：
+	// 生产路径按 cwd 落盘，测试会污染源码目录，累计计数还会让用例随机失败
+	resetGuardTestState(t)
 
 	oldMaxRetries, oldBackoff := maxRetries, initialBackoff
 	oldCooldown := cooldownTime

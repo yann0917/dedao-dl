@@ -15,13 +15,15 @@ var downloadType, courseMerge, courseComment, courseOrder = 1, false, false, fal
 var downloadResume, downloadForce = true, false
 
 // 电子书 get_pages 限速/重试可调参数（仅作用于 dle 电子书下载链路）。
-// 哨兵值表示“不覆盖、保持源码默认”：rate=0、retries=-1、cooldown=0、delay=-1。
+// 哨兵值表示“不覆盖、保持源码默认”：rate=0、retries=-1、cooldown=0、delay=-1、daily-limit=0、hourly-limit=0。
 var (
 	dleRate        float64
 	dleRetries     int
 	dleCooldown    time.Duration
 	dleDelayMin    time.Duration
 	dleDelayMax    time.Duration
+	dleDailyLimit  int
+	dleHourlyLimit int
 	dleRetriesSet  bool
 	dleDelayMinSet bool
 	dleDelayMaxSet bool
@@ -48,6 +50,23 @@ func applyThrottleFlags() {
 		dMax = dleDelayMax
 	}
 	services.ConfigureThrottle(rate, retries, cooldown, dMin, dMax)
+
+	// 滚动小时/当日预算 flag：0=保持默认；负数=不限量；正数=覆盖
+	// setter 的 -1 表示不修改，避免只改一项时把另一项的默认值抹成不限量
+	hourly, daily := -1, -1
+	if dleHourlyLimit > 0 {
+		hourly = dleHourlyLimit
+	} else if dleHourlyLimit < 0 {
+		hourly = 0
+	}
+	if dleDailyLimit > 0 {
+		daily = dleDailyLimit
+	} else if dleDailyLimit < 0 {
+		daily = 0
+	}
+	if hourly >= 0 || daily >= 0 {
+		services.SetGetPagesBudget(hourly, daily)
+	}
 }
 
 var downloadCmd = &cobra.Command{
@@ -222,4 +241,6 @@ func init() {
 	dlEbookCmd.PersistentFlags().DurationVar(&dleCooldown, "cooldown", 0, "触发反爬后的冷却时长，如 60s/2m；0=用默认60s")
 	dlEbookCmd.PersistentFlags().DurationVar(&dleDelayMin, "delay-min", -1, "每次请求随机延迟下界，-1=用默认300ms；设0可去掉下界")
 	dlEbookCmd.PersistentFlags().DurationVar(&dleDelayMax, "delay-max", -1, "每次请求随机延迟上界，-1=用默认2s；设0去掉抖动")
+	dlEbookCmd.PersistentFlags().IntVar(&dleDailyLimit, "daily-limit", 0, "当日 get_pages 请求累计上限，0=用默认600(约3本)；-1=不限量。连续批处理同样计入，防止累计请求量触发封号（见 issue #374）")
+	dlEbookCmd.PersistentFlags().IntVar(&dleHourlyLimit, "hourly-limit", 0, "滚动 1 小时窗口内 get_pages 请求上限，0=用默认200(约1本)；-1=不限量。持续不停的拉取是触发风控的主要信号，批处理逐本连下共享同一窗口")
 }

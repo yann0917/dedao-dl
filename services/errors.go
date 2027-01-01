@@ -58,8 +58,21 @@ func (e *BusinessError) userNoLegal() bool {
 	return strings.Contains(e.Msg, "user no legal")
 }
 
-// isPermanentError 重试无法恢复的错误：永久状态码或账号无权访问
+// GuardError 跨进程保护拦截：当日请求预算用尽或处于 403 锁定期。
+// 由本进程之外的累计行为触发（如 bat 批处理连下多本），重试与冷却都无法恢复，
+// 应快速失败并提示用户稍后再续传，而不是继续消耗已被服务端标记的账号
+type GuardError struct {
+	Msg string
+}
+
+func (e *GuardError) Error() string { return e.Msg }
+
+// isPermanentError 重试无法恢复的错误：永久状态码、账号无权访问或跨进程保护拦截
 func isPermanentError(err error) bool {
+	var ge *GuardError
+	if errors.As(err, &ge) {
+		return true
+	}
 	var se *HTTPStatusError
 	if errors.As(err, &se) && se.permanent() {
 		return true

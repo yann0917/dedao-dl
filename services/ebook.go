@@ -162,13 +162,15 @@ func recordRequestFailure(err error) {
 		return
 	}
 
-	// HTTP 403/429 视为触发了反爬/限流，直接进入冷却期
+	// HTTP 403/429 视为触发了反爬/限流，直接进入冷却期；
+	// 同时把锁定期持久化到跨进程台账，批处理的下一条命令会被台账拦下
 	var se *HTTPStatusError
 	if errors.As(err, &se) && se.antiSpider() {
 		fmt.Println("检测到可能的反爬虫限制，进入冷却期")
 		consecutiveFailures = maxConsecutiveFailures
 		antispiderCooldown = true
 		lastRequestTime = time.Now()
+		recordGuardBlock()
 		return
 	}
 
@@ -190,6 +192,10 @@ func recordRequestSuccess() {
 
 	// 重置连续失败计数
 	consecutiveFailures = 0
+
+	// 账号当前没有触发风控：清零跨进程锁定的升级级别，
+	// 偶发的 403 不应让后续下载都背上长锁定
+	clearGuardLevel()
 }
 
 // 使用 BadgerDB 实现缓存相关函数
@@ -305,9 +311,10 @@ func withRetry[T any](operation func() (T, error), chapterID string) (result T, 
 			return result, nil
 		}
 
-		// 重试无法恢复的错误（账号无权访问、HTTP 400/401/403/404/496）直接返回
+		// 重试无法恢复的错误（跨进程保护拦截、账号无权访问、HTTP 400/401/403/404/496）直接返回
 		if isPermanentError(err) {
 			hintAccountError(err)
+			warnGuardOnce(err)
 			fmt.Printf("章节 %s 请求失败（重试无法恢复，不再重试）: %v\n", chapterID, err)
 			return zero, fmt.Errorf("获取章节 %s 失败: %w", chapterID, err)
 		}
@@ -708,9 +715,18 @@ func (s *Service) EbookPages(chapterID, token string, index, count, offset int) 
 // 零值回落到下载默认布局）；限流、退避与下载路径完全一致
 func (s *Service) EbookPagesSized(chapterID, token string, index, count, offset int, layout EbookPageLayout) (pages *EbookPage, err error) {
 	operation := func() (*EbookPage, error) {
+		// 跨进程保护检查：当日预算用尽或处于 403 锁定期时拒绝，
+		// 让批处理（bat 逐本启动新进程）的下一条命令在发请求前就被拦下（issue #374）
+		if err := checkGetPagesGuard(); err != nil {
+			return nil, err
+		}
+
 		// 在请求之前检查并等待合适的时间间隔
 		// 使用全局令牌桶限流器来平衡并发请求速率
 		waitForNextRequest()
+
+		// 即将发起请求，计入当日跨进程预算（失败重试同样计入）
+		bumpGuardCount()
 
 		// 请求API获取数据
 		body, err := s.reqEbookPagesSized(chapterID, token, index, count, offset, layout)

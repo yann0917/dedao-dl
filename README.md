@@ -346,6 +346,8 @@ dedao-dl clean cache
 
 `dedao-dl dle 123 -t 1` 下载电子书，先通过 `dedao-dl ebook` 获取要下载的电子书 id,  下载格式, 1:html, 2:PDF文档, 3:epub (default 1)。电子书接口曾触发账号风控，现已按低频限速恢复：请求间隔约 5 秒并叠加 0.3~2 秒随机延迟，整本书耗时较长属预期行为
 
+注意：不要用批处理下载电子书，防止封号。
+
 `dedao-dl dlo 123 -t 1` 下载听书ID 123 的音频或文稿, 先通过 `dedao-dl odob` 获取要下载的听书 id, -t 下载格式, 1:mp3, 2:PDF文档, 3:markdown文档 (default 1)
 
 `dedao-dl ima` 把课程 / 听书文稿发送到腾讯 ima 知识库或笔记
