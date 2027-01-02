@@ -171,10 +171,11 @@ type downloadStats struct {
 }
 
 func generateEbookPages(enid, chapterID, token string, index, count, offset int, stats *downloadStats) (svgList []string, err error) {
-	// Try to load from cache first
-	if cachedPages, found := services.LoadFromCache(enid, chapterID, downloadPageLayout); found {
-		fmt.Printf("使用缓存内容：%s（%d 页）\n", chapterID, len(cachedPages))
-		return cachedPages, nil
+	if index == 0 {
+		if cachedPages, found := services.LoadFromCache(enid, chapterID, downloadPageLayout); found {
+			fmt.Printf("使用缓存内容：%s（%d 页）\n", chapterID, len(cachedPages))
+			return cachedPages, nil
+		}
 	}
 
 	if index == 0 {
@@ -231,7 +232,7 @@ func generateEbookPages(enid, chapterID, token string, index, count, offset int,
 	if overlapAt != "" {
 		fmt.Println(overlapAt)
 	}
-	if len(pageList.Pages) < count {
+	if len(pageList.Pages) < count && !pageList.IsEnd {
 		fmt.Printf("[get_pages] 章节 %s 本批返回页数少于请求数（%d<%d），可能是服务端单次上限，将继续按 is_end 翻页\n",
 			chapterID, len(pageList.Pages), count)
 	}
@@ -245,15 +246,17 @@ func generateEbookPages(enid, chapterID, token string, index, count, offset int,
 		}
 
 		svgList = append(svgList, list...)
-	} else {
-		fmt.Printf("章节 %s 下载完成（共 %d 页，%d 次请求）\n", chapterID, len(svgList), stats.requests)
 	}
 
-	// Save to cache
-	if err := services.SaveToCache(enid, chapterID, downloadPageLayout, svgList); err != nil {
-		fmt.Printf("警告: 无法缓存章节 %s: %v\n", chapterID, err)
-	} else {
-		fmt.Printf("已缓存章节 %s\n", chapterID)
+	if index == 0 {
+		fmt.Printf("章节 %s 下载完成（共 %d 页，%d 次请求）\n", chapterID, len(svgList), stats.requests)
+
+		// Save to cache
+		if err := services.SaveToCache(enid, chapterID, downloadPageLayout, svgList); err != nil {
+			fmt.Printf("警告: 无法缓存章节 %s: %v\n", chapterID, err)
+		} else {
+			fmt.Printf("已缓存章节 %s\n", chapterID)
+		}
 	}
 
 	return
