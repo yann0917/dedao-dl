@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,6 +19,35 @@ import (
 )
 
 var OutputDir = "output"
+
+var (
+	courseDelayMin = 1 * time.Second
+	courseDelayMax = 3 * time.Second
+)
+
+// SetCourseSubsectionDelay 覆盖小节间随机延迟；负值表示不修改对应项，
+// max 设为 0 禁用延迟，min 设为 0 去掉下界
+func SetCourseSubsectionDelay(min, max time.Duration) {
+	if min >= 0 {
+		courseDelayMin = min
+	}
+	if max >= 0 {
+		courseDelayMax = max
+	}
+}
+
+// courseSubsectionDelay 在两个小节之间随机停顿；downloaded=false 表示本小节
+// 没有实际请求（文件已存在被跳过），不等待
+func courseSubsectionDelay(downloaded bool) {
+	min, max := courseDelayMin, courseDelayMax
+	if max < min {
+		min, max = max, min
+	}
+	if max <= 0 || !downloaded {
+		return
+	}
+	time.Sleep(min + time.Duration(rand.Float64()*float64(max-min)))
+}
 
 type DeDaoDownloader interface {
 	Download() error
@@ -207,6 +237,7 @@ func (d *CourseDownload) Download() error {
 				failed++
 				d.log("error", "下载失败："+datum.Title+"，"+err.Error())
 				errs = append(errs, err)
+				courseSubsectionDelay(true) // 失败也节流：连续请求失败可能已触发风控
 				continue
 			}
 			current++
@@ -218,6 +249,7 @@ func (d *CourseDownload) Download() error {
 				d.log("info", "下载完成："+datum.Title)
 			}
 			d.report(total, current, datum.Title)
+			courseSubsectionDelay(!wasSkipped)
 		}
 		d.log("info", fmt.Sprintf("课程下载汇总：完成 %d，跳过 %d，失败 %d", completed, skipped, failed))
 		if len(errs) > 0 {
@@ -321,6 +353,7 @@ func (d *OdobDownload) Download() error {
 				failed++
 				d.log("error", "下载失败："+datum.Title+"，"+err.Error())
 				errs = append(errs, err)
+				courseSubsectionDelay(true) // 失败也节流：连续请求失败可能已触发风控
 				continue
 			}
 			current++
@@ -332,6 +365,7 @@ func (d *OdobDownload) Download() error {
 				d.log("info", "下载完成："+datum.Title)
 			}
 			d.report(total, current, datum.Title)
+			courseSubsectionDelay(!wasSkipped)
 		}
 		d.log("info", fmt.Sprintf("听书下载汇总：完成 %d，跳过 %d，失败 %d", completed, skipped, failed))
 		if len(errs) > 0 {
@@ -1052,6 +1086,7 @@ func DownloadMarkdownCourse(d *CourseDownload, course *services.CourseInfo, path
 		current++
 		d.report(total, current, v.Title)
 		d.log("info", "文章处理完成："+v.Title)
+		courseSubsectionDelay(true)
 		if d.IsMerge {
 			f, err := os.OpenFile(mFileName, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 			if err != nil {
@@ -1149,6 +1184,7 @@ func DownloadPdfCourse(d *CourseDownload, course *services.CourseInfo, path stri
 		current++
 		d.report(total, current, v.Title)
 		d.log("info", "PDF 生成完成："+v.Title)
+		courseSubsectionDelay(true)
 		// 	f, err := os.OpenFile(fileName, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 		// 	if err != nil {
 		// 		fmt.Printf("\033[31;1m%s\033[0m\n", "失败"+err.Error())

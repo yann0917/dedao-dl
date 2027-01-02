@@ -69,6 +69,12 @@ func applyThrottleFlags() {
 	}
 }
 
+// 课程/听书小节间随机延迟（--delay-min/--delay-max），-1=不覆盖保持默认
+var (
+	courseDelayMin time.Duration
+	courseDelayMax time.Duration
+)
+
 var downloadCmd = &cobra.Command{
 	Use:   "dl",
 	Short: "下载已购买课程，并转换成 PDF & 音频",
@@ -112,6 +118,7 @@ https://www.dedao.cn/course/detail?id=ZWyMAOLnR4xJ1vqse8X65QaE8YG29k`,
 				fmt.Printf("[%s] %s\n", level, message)
 			},
 		}
+		app.SetCourseSubsectionDelay(courseDelayMin, courseDelayMax)
 		err = app.Download(d)
 
 		return err
@@ -151,6 +158,7 @@ https://www.dedao.cn/audioBook/detail?id=ZV1po7jlgBdObqZXy0GNR4wLzxya5v`,
 				fmt.Printf("[%s] %s\n", level, message)
 			},
 		}
+		app.SetCourseSubsectionDelay(courseDelayMin, courseDelayMax)
 		err = app.Download(d)
 		return err
 	},
@@ -229,10 +237,14 @@ func init() {
 	downloadCmd.PersistentFlags().BoolVarP(&courseOrder, "order", "o", false, "是否按顺序展示, 如果为true, 则文件名前缀会加上序号, 如 00x.")
 	downloadCmd.PersistentFlags().BoolVar(&downloadResume, "resume", true, "断点续传：跳过已完成且时长校验通过的音频（默认开启）")
 	downloadCmd.PersistentFlags().BoolVar(&downloadForce, "force", false, "强制重新下载音频，忽略已有文件与进度记录")
+	downloadCmd.PersistentFlags().DurationVar(&courseDelayMin, "delay-min", -1, "小节间随机延迟下界，-1=用默认1s；设0可去掉下界")
+	downloadCmd.PersistentFlags().DurationVar(&courseDelayMax, "delay-max", -1, "小节间随机延迟上界，-1=用默认3s；设0禁用延迟。下载课程被429时调大（issue #376）")
 
 	dlOdobCmd.PersistentFlags().IntVarP(&downloadType, "downloadType", "t", 1, "下载格式, 1:mp3, 2:PDF文档, 3:markdown文档")
 	dlOdobCmd.PersistentFlags().BoolVar(&downloadResume, "resume", true, "断点续传：跳过已完成且时长校验通过的音频（默认开启）")
 	dlOdobCmd.PersistentFlags().BoolVar(&downloadForce, "force", false, "强制重新下载音频，忽略已有文件与进度记录")
+	dlOdobCmd.PersistentFlags().DurationVar(&courseDelayMin, "delay-min", -1, "小节间随机延迟下界，-1=用默认1s；设0可去掉下界")
+	dlOdobCmd.PersistentFlags().DurationVar(&courseDelayMax, "delay-max", -1, "小节间随机延迟上界，-1=用默认3s；设0禁用延迟。下载听书被429时调大（issue #376）")
 	dlEbookCmd.PersistentFlags().IntVarP(&downloadType, "downloadType", "t", 1, "下载格式, 1:html, 2:PDF文档, 3:epub, 4:markdown笔记")
 
 	// 电子书 get_pages 限速/重试可调 flag（默认与源码常量一致，不传则行为不变）。
